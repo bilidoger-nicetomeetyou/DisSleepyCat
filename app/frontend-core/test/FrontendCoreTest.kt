@@ -615,4 +615,111 @@ class CapturePolicyTest {
             )
         }
     }
+
+    // ===== PROJECT-001J B4：R-38 权限查询语义（纯 JVM 可测）=====
+
+    /** requiredFor(ACTIVE) 涉及的全部权限，必须与三种服务种类的声明一致。 */
+    @Test
+    fun testAllRuntimePermissionsMatchesServiceKinds() {
+        val all = HostServiceKind.allRuntimePermissions(HostServiceKind.requiredFor(HostSessionState.ACTIVE))
+        assertEquals(
+            listOf(
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_CAMERA",
+                "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+                "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+            ),
+            all,
+            "requiredFor(ACTIVE) 的权限清单必须与三种服务种类的声明一一对应",
+        )
+        assertEquals(all.size, all.distinct().size, "权限清单不得有重复")
+    }
+
+    /** 不需要前台服务时，权限清单必须为空（否则会多查无用的权限）。 */
+    @Test
+    fun testAllRuntimePermissionsEmptyWhenServiceNotRequired() {
+        for (st in listOf(HostSessionState.UNKNOWN, HostSessionState.CLOSED)) {
+            assertTrue(HostServiceKind.allRuntimePermissions(HostServiceKind.requiredFor(st)).isEmpty())
+        }
+    }
+
+    /** GRANTED / DENIED 两类语义都必须出现在结果里（这是 R-38 的核心）。 */
+    @Test
+    fun testPermissionStatesCarryBothGrantedAndDenied() {
+        val states = HostServiceKind.permissionStates(
+            HostServiceKind.requiredFor(HostSessionState.ACTIVE),
+        ) { HostServiceKind.PermissionState.DENIED }
+        assertTrue(states.isNotEmpty())
+        assertTrue(
+            states.values.all { it == HostServiceKind.PermissionState.DENIED },
+            "全部 DENIED 时结果里不应出现 GRANTED",
+        )
+        assertTrue(
+            states.keys.containsAll(HostServiceKind.allRuntimePermissions(
+                HostServiceKind.requiredFor(HostSessionState.ACTIVE))),
+            "结果必须覆盖全部被查询的权限（DENIED 也是一种结果，不能被丢掉）",
+        )
+    }
+
+    /** 只授予部分权限时，granted 与 denied 必须各自落在正确一侧。 */
+    @Test
+    fun testGrantedPermissionsIsDerivedSubsetOfStates() {
+        val granted = setOf(
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_CAMERA",
+        )
+        val kinds = HostServiceKind.requiredFor(HostSessionState.ACTIVE)
+        val states = HostServiceKind.permissionStates(kinds) {
+            if (it in granted) HostServiceKind.PermissionState.GRANTED
+            else HostServiceKind.PermissionState.DENIED
+        }
+        assertEquals(granted, HostServiceKind.grantedPermissions(kinds) {
+            if (it in granted) HostServiceKind.PermissionState.GRANTED
+            else HostServiceKind.PermissionState.DENIED
+        })
+        assertEquals(4, states.size, "DENIED 的权限也必须出现在 states 里")
+        assertEquals(2, states.count { it.value == HostServiceKind.PermissionState.DENIED })
+    }
+
+    /**
+     * **无兜底路径**：查询失败必须抛出。
+     *
+     * PROJECT-017 的桩用 `emptySet()` 静默代替查询结果，使「查不到」与
+     * 「全部未授予」不可区分。若这里给默认值，同样的退化会再次发生。
+     */
+    @Test
+    fun testPermissionProbeFailurePropagates() {
+        val kinds = HostServiceKind.requiredFor(HostSessionState.ACTIVE)
+        assertFailsWith<IllegalStateException> {
+            HostServiceKind.permissionStates(kinds) { throw IllegalStateException("query failed") }
+        }
+        assertFailsWith<IllegalStateException> {
+            HostServiceKind.grantedPermissions(kinds) { throw IllegalStateException("query failed") }
+        }
+    }
+
+    /** 权限查询集合与 preflight 判定集合必须是同一来源（防漂移）。 */
+    @Test
+    fun testGrantedPermissionsDrivesPreflightFor() {
+        val kinds = HostServiceKind.requiredFor(HostSessionState.ACTIVE)
+        val none = HostServiceKind.grantedPermissions(kinds) { HostServiceKind.PermissionState.DENIED }
+        assertEquals(
+            HostServiceKind.missingRuntimePermissions(kinds, none),
+            HostServiceKind.preflightFor(34, HostSessionState.ACTIVE, none),
+            "grantedPermissions 的输出必须能直接喂给 preflightFor",
+        )
+        // 全授予 -> API 34 无缺失
+        val all = HostServiceKind.grantedPermissions(kinds) { HostServiceKind.PermissionState.GRANTED }
+        assertTrue(HostServiceKind.preflightFor(34, HostSessionState.ACTIVE, all).isEmpty())
+    }
+
+    /** 权限字符串不得出现在 denylist 形态里（保持与 ADR-001 边界一致）。 */
+    @Test
+    fun testPermissionListIsExactlyFourFgsPermissions() {
+        val all = HostServiceKind.allRuntimePermissions(HostServiceKind.requiredFor(HostSessionState.ACTIVE))
+        assertEquals(4, all.size)
+        assertTrue(all.all { it.startsWith("android.permission.FOREGROUND_SERVICE") },
+            "requiredFor 只涉及 FOREGROUND_SERVICE_* 前缀，实际=$all")
+        assertEquals(all.distinct().sorted(), all.sorted(), "顺序稳定且无重复")
+    }
 }

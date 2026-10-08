@@ -287,6 +287,34 @@ inject tools/gate/checks/repo-hygiene.sh GATE-11 "掏空 4/4: 结构化输出定
   "p='tools/gate/checks/repo-hygiene.sh';s=open(p,encoding='utf-8').read();s=s.replace('source tools/gate/checks/_result.sh','true',1);open(p,'w',encoding='utf-8').write(s)" \
   "G11-130"
 
+# --- PROJECT-001J A4：余下 5 个 run_script 脚本的掏空检测 ---
+inject tools/freeze/verify-freeze.sh GATE-12 "掏空: verify-freeze 首行 exit 0" \
+  "p='tools/freeze/verify-freeze.sh';s=open(p,encoding='utf-8').read();open(p,'w',encoding='utf-8').write('exit 0'+chr(10)+s)" \
+  "G12-040"
+inject tools/contract/check-reserved.sh GATE-11 "掏空: check-reserved 清空 assertions" \
+  "p='tools/contract/check-reserved.sh';s=open(p,encoding='utf-8').read();s=s.replace('\"assertions\": ids','\"assertions\": []',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G11-030"
+inject network/easytier/verify-topology.sh GATE-04 "掏空: verify-topology 删检查点登记 (VT2)" \
+  "p='network/easytier/verify-topology.sh';s=open(p,encoding='utf-8').read();s=s.replace('dsf_result_mark VT2_frozen_params'+chr(10),'',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G04-010"
+inject tools/contract/fixtures/run-fixtures.sh GATE-02 "掏空: run-fixtures 首行 exit 0" \
+  "p='tools/contract/fixtures/run-fixtures.sh';s=open(p,encoding='utf-8').read();open(p,'w',encoding='utf-8').write('exit 0'+chr(10)+s)" \
+  "G02-060"
+inject tools/contract/check-negative-contract.sh GATE-11 "掏空: 移除 GATE_CHECK_RESULT 定义" \
+  "p='tools/contract/check-negative-contract.sh';s=open(p,encoding='utf-8').read();s=s.replace('GATE_CHECK_RESULT','DISABLED');open(p,'w',encoding='utf-8').write(s)" \
+  "G11-051"
+
+# --- PROJECT-001J D3：Android 宿主结构回归（PROJECT-001I 事故的直接形态）---
+inject app/androidApp/src/ForegroundHostService.kt GATE-05 "删掉 ensureStartedIfNeeded（001I 事故回归）" \
+  "p='app/androidApp/src/ForegroundHostService.kt';s=open(p,encoding='utf-8').read();i=s.index('    private fun ensureStartedIfNeeded(');j=s.index(chr(10)+'    }',i)+7;open(p,'w',encoding='utf-8').write(s[:i]+s[j:])" \
+  "G05-072"
+inject app/androidApp/src/ForegroundHostService.kt GATE-05 "恢复 emptySet() 权限桩（R-38 回归）" \
+  "p='app/androidApp/src/ForegroundHostService.kt';s=open(p,encoding='utf-8').read();i=s.index('    private fun declaredRuntimePermissions(');j=s.index(chr(10)+'    }',i)+7;open(p,'w',encoding='utf-8').write(s[:i]+'    private fun declaredRuntimePermissions(): Set<String> = emptySet()'+s[j:])" \
+  "G05-072"
+inject app/androidApp/src/AndroidManifest.xml GATE-05 "删掉精确类型权限声明 (FOREGROUND_SERVICE_CONNECTED_DEVICE)" \
+  "p='app/androidApp/src/AndroidManifest.xml';s=open(p,encoding='utf-8').read();s=s.replace('    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE\" />'+chr(10),'',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G05-072"
+
 # --- R-34（W3：门禁脚本必须入库）---
 inject_new tools/gate/checks/_probe-injection.sh GATE-11 "新增未入库的门禁脚本 (R-34 / W3)" \
   '#!/usr/bin/env bash

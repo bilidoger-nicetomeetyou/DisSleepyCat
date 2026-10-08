@@ -30,3 +30,28 @@ FAIL W2 .gitignore 未生效（模式写了但匹配不到）: .kotlin/x
 FAIL W2 .gitignore 未生效（模式写了但匹配不到）: __pycache__/x.pyc
 FAIL W2 .gitignore 未生效（模式写了但匹配不到）: build/x
 FAIL W2 .gitignore 未生效（模式写了但匹配不到）: local.properties
+### tools/contract/fixtures/run-fixtures.sh | normal | rc=0
+### tools/contract/fixtures/run-fixtures.sh | bad:fixture_missing | rc=1
+[FAIL] 缺失 tools/contract/fixtures/same-person.json
+### tools/contract/fixtures/run-fixtures.sh | bad:vector_expectation | rc=1
+FAIL:
+### network/easytier/verify-topology.sh | normal | rc=0
+### network/easytier/verify-topology.sh | bad:exit_node_enabled | rc=1
+FAIL: EasyTier 拓扑校验失败
+[FAIL] security.exit_node.enabled = 'true' 期望 'false'
+### network/easytier/verify-topology.sh | bad:rules_missing | rc=1
+[FAIL] 缺失 network/easytier/rules.yaml
+### tools/contract/check-reserved.sh | normal | rc=0
+### tools/contract/check-reserved.sh | bad:reserved_tail_removed | rc=1
+FAIL:
+### tools/contract/check-reserved.sh | bad:field_uses_reserved_number | rc=1
+FAIL:
+### tools/contract/check-negative-contract.sh | normal | rc=0
+### tools/contract/check-negative-contract.sh | bad:absent_rpc_present | rc=1
+FAIL:
+### tools/contract/check-negative-contract.sh | bad:rules_missing | rc=1
+### tools/freeze/verify-freeze.sh | normal | rc=0
+### tools/freeze/verify-freeze.sh | bad:frozen_file_modified | rc=1
+FAIL: 冻结文件被改动。合法路径 = FROZEN-CHANGE + refresh-lock.sh
+### tools/freeze/verify-freeze.sh | bad:lock_missing | rc=2
+FAIL: framework/freeze/freeze.lock 不存在

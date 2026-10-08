@@ -56,5 +56,6 @@ rules:
   - id: G04-010
     check: run_script
     script: network/easytier/verify-topology.sh
+    expect_assertions: [VT1_files_exist, VT2_frozen_params, VT3_secret_shape_scan, VT4_topology_defined, VT5_live_acceptance]
     timeout: 120
     severity: block

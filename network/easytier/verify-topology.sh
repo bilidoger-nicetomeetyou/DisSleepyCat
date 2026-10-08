@@ -29,17 +29,24 @@ PARAMS="network/easytier/easytier.frozen.params.yaml"
 RULES="network/easytier/rules.yaml"
 DOC="framework/docs/PROJECT-000/03-easytier-topology.md"
 
+# R-37：登记每个实际执行的检查点。
+# shellcheck source=tools/gate/checks/_result.sh
+source tools/gate/checks/_result.sh
+dsf_result_init verify-topology
+
 fail=0
 note() { echo "  [$1] $2"; }
 
 echo "== EasyTier 拓扑校验 (mode=$MODE topo=${TOPO:-n/a}) =="
 
+dsf_result_mark VT1_files_exist
 echo "-- 文件存在性 --"
 for f in "$PARAMS" "$RULES" "$DOC"; do
   if [[ -f "$f" ]]; then note ok "$f"; else note FAIL "缺失 $f"; fail=1; fi
 done
-[[ $fail -eq 0 ]] || exit 1
+if [[ $fail -ne 0 ]]; then dsf_result_emit "$fail"; exit 1; fi
 
+dsf_result_mark VT2_frozen_params
 echo "-- 冻结参数 (ADR-004 F-10/F-11) --"
 expect() {
   local key="$1" want="$2"
@@ -90,6 +97,7 @@ expect "nat.relay_fallback.allowed_relay_cidr" "10.144.144.0/24"
 expect "application_layer.bind_cidr" "10.144.144.0/24"
 expect "audit.log_payload" "false"
 
+dsf_result_mark VT3_secret_shape_scan
 echo "-- secret 泄漏形态扫描（不读取 secret 内容）--"
 if grep -rInE '(network[-_]?secret|secret)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9+/=_-]{8,}' \
      network tools framework proto 2>/dev/null | grep -v 'rules.yaml' | grep -v 'frozen.params.yaml' >/dev/null; then
@@ -98,11 +106,13 @@ else
   note ok "未发现硬编码 secret 形态"
 fi
 
+dsf_result_mark VT4_topology_defined
 echo "-- 拓扑定义一致性 --"
 for t in T1 T2 T3; do
   if grep -q "^  $t:" "$RULES"; then note ok "拓扑 $t 已定义"; else note FAIL "拓扑 $t 缺失"; fail=1; fi
 done
 
+dsf_result_mark VT5_live_acceptance
 if [[ "$MODE" == "live" ]]; then
   echo "-- live 验收 (--topology $TOPO) --"
   if [[ -z "$TOPO" ]]; then
@@ -117,6 +127,7 @@ if [[ "$MODE" == "live" ]]; then
 fi
 
 echo
+dsf_result_emit "$fail"
 if [[ $fail -eq 0 ]]; then
   echo "PASS: EasyTier 拓扑静态校验通过 (mode=$MODE)"
   exit 0

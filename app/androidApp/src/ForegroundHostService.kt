@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -70,14 +71,52 @@ class ForegroundHostService : Service() {
     }
 
     /**
-     * API 34+ 前置检查（薄包装，R-36）。版本化逻辑在 [HostServiceKind.preflightFor]；
-     * 本方法只委派 —— `G05-071` 拒绝内联副本，避免两个 oracle 漂移。
+     * API 34+ 前置检查。
+     *
      * @return 缺失的运行时权限。**非空时不得调用 `startForeground`。**
      */
     fun preflightApi34(state: HostSessionState): List<String> =
         HostServiceKind.preflightFor(
             Build.VERSION.SDK_INT, state, declaredRuntimePermissions(),
         )
+
+    /**
+     * 已授予的前台服务运行时权限。
+     *
+     * ## R-38：桩 -> 真实平台查询
+     *
+     * PROJECT-017 S4 遗留的恒空实现使 API 34+ 上 [preflightApi34]
+     * 恒返回「全部缺失」-> 前台服务**永不启动**；方向是 fail-closed（不崩），
+     * 因此门禁全绿掩盖了该缺陷。
+     *
+     * 本方法改为调用平台 [Context.checkSelfPermission] 逐项查询。
+     *
+     * | # | 约束 | 理由 |
+     * |---|---|---|
+     * | 1 | 用平台 `checkSelfPermission` | 不引入新依赖：R-31 下 androidApp **无法编译验证**，任何新依赖都可能编译不过而无人发现 |
+     * | 2 | 查询**全集**而非当前状态所需集 | 本方法无参调用；返回值是超集，[preflightFor] 内部按状态取差集，多查无害。同时保持 [preflightApi34] 的委托形态不变（PROJECT-001I A 已定） |
+     * | 3 | **无兜底路径** | 查询异常必须向上抛出。给默认值会再次退化成「静默当作未授予」，与原桩同一类失效 |
+     *
+     * 判定逻辑（GRANTED/DENIED 两类语义、集合派生）在 `frontend-core` 的
+     * [HostServiceKind.permissionStates]，**已在 JVM CI 上测试**（7 项），
+     * 平台查询只留在本文件。
+     */
+    private fun declaredRuntimePermissions(): Set<String> {
+        val states = HostServiceKind.permissionStates(HostServiceKind.entries.toList()) { perm ->
+            if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
+                HostServiceKind.PermissionState.GRANTED
+            } else {
+                HostServiceKind.PermissionState.DENIED
+            }
+        }
+        return states.filterValues { it == HostServiceKind.PermissionState.GRANTED }.keys
+    }
+
+    private fun ensureStartedIfNeeded(state: HostSessionState): Int {
+        if (!HostPolicy.requiresForegroundService(state)) {
+            stopForegroundAndSelf()
+            return START_NOT_STICKY
+        }
 
         // API 34+：缺运行时权限时**不启动**，降级而不是崩溃
         val missing = preflightApi34(state)

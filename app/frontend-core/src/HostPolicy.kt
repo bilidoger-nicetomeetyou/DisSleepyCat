@@ -241,9 +241,63 @@ enum class HostServiceKind(val serviceType: String, val permissions: List<String
     val runtimePermissionsOnApi34: List<String>
         get() = permissions.filter { it.contains("CAMERA") || it.contains("MICROPHONE") }
 
+    /**
+     * 单个权限的授予状态。
+     *
+     * ## 为什么是枚举而不是 `Set<String>`（R-38）
+     *
+     * 只返回「已授予的集合」会**丢掉 DENIED 这一侧信息**：
+     * 「因为全部 DENIED」与「因为一个都没查」在 `emptySet()` 下无法区分 ——
+     * 而这正是 PROJECT-017 遗留桩的形态（`declaredRuntimePermissions() = emptySet()`），
+     * 导致 API 34+ 前台服务恒被判「缺权限」而永不启动，且**门禁全绿**。
+     *
+     * 携带 DENIED 使「查了并拒绝」与「根本没查」在类型上就不同。
+     */
+    enum class PermissionState { GRANTED, DENIED }
+
     companion object {
         /** Android 13+ 常驻指示需要通知权限。 */
         const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
+
+        /**
+         * 当前会话需要的**全部**运行时权限（去重，保持声明顺序）。
+         *
+         * 与 [runtimePermissionsOnApi34] 的区别：后者只列 API 34 起**必须前置获得**
+         * 的权限；本函数列 `requiredFor` 涉及的**全部**权限，
+         * 用于「Manifest 声明完整性」与「实际查询集合」的一致性核对。
+         */
+        fun allRuntimePermissions(kinds: List<HostServiceKind>): List<String> =
+            kinds.flatMap { it.permissions }.distinct()
+
+        /**
+         * 查询权限状态。**纯函数** —— 平台查询由调用方以 [probe] 注入。
+         *
+         * 因此本函数可在**无 Android SDK 的 JVM CI** 上测试（R-31），
+         * 而平台查询留在 androidApp。
+         *
+         * @param kinds 当前会话需要的服务种类
+         * @param probe 平台查询回调。**不得**内部吞异常或返回默认值：
+         *             查询失败必须抛出，否则又会退化成「静默当作未授予」。
+         * @return 权限 -> 状态，含 GRANTED 与 DENIED **两类**
+         */
+        fun permissionStates(
+            kinds: List<HostServiceKind>,
+            probe: (String) -> PermissionState,
+        ): Map<String, PermissionState> =
+            allRuntimePermissions(kinds).associateWith { probe(it) }
+
+        /**
+         * 已授予的权限集合（供 [preflightFor] 使用）。
+         *
+         * 由 [permissionStates] 派生 —— 保证「查过的权限集合」与
+         * 「判定使用的集合」**永远一致**（两个独立来源必然漂移）。
+         */
+        fun grantedPermissions(
+            kinds: List<HostServiceKind>,
+            probe: (String) -> PermissionState,
+        ): Set<String> = permissionStates(kinds, probe)
+            .filterValues { it == PermissionState.GRANTED }
+            .keys
 
         /**
          * 起���要求 `startForeground` 前置运行时权限的 API level。

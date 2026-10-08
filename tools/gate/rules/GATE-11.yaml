@@ -47,6 +47,7 @@ rules:
   - id: G11-030
     check: run_script
     script: tools/contract/check-reserved.sh
+    expect_assertions: [CR1_has_fields, CR2_unique_field_number, CR3_no_reserved_reuse, CR4_reserved_tail]
     timeout: 120
     severity: block
 
@@ -65,6 +66,7 @@ rules:
   - id: G11-051
     check: run_script
     script: tools/contract/check-negative-contract.sh
+    expect_assertions: [NC1_rules_parsed, NC2_target_file_exists, NC3_absent_rpcs, NC4_absent_enum_values, NC5_exec_count_failclosed]
     timeout: 120
     severity: block
 

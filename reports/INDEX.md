@@ -18,6 +18,7 @@
 | [PROJECT-001F.md](PROJECT-001F.md) | PROJECT-001F | ARCH | 完成 | 2026-10-08 | **端到端推进与前置产出：D-01/D-02 最终裁决落地、015/013/011/009 交付、F1/F2 门禁从 SKIPPED 转落地（274→284 断言）、git 首次提交** |
 | [PROJECT-001H.md](PROJECT-001H.md) | PROJECT-001H | ARCH | 完成 | 2026-10-08 | **技术债清理与门禁加固：发现并修复 17 条假门禁（历时 7 阶段从未执行，指向不存在路径）、逐规则注入矩阵 287/287、执行器 7 处 fail-closed 守卫、DECISION-006 §6 落地（G05-060）、修好即抓出契约拼写缺陷、有效断言 268→287** |
 | [PROJECT-001I.md](PROJECT-001I.md) | PROJECT-001I | ARCH | 完成 | 2026-10-08 | **剩余工程债闭环：R-36 androidApp 委托（单 oracle 2 条新规则 + 改造前负向验证）、R-37 结构化输出（4 类掏空全部机械可检 + 逐脚本等价证明，5/10 部分闭环）、G11-140 扩到 checks/** + runner.py（三层 + 每层对照组）、pairwise 静态 0 对 + 动态 289/289；R-21 第 8 类（工具并发污染）实测并收口；新增 R-38** |
+| [PROJECT-001J.md](PROJECT-001J.md) | PROJECT-001J | ARCH | 完成 | 2026-10-08 | **R-37 全量闭环（11/11 掏空可检 + 10 脚本 × 30 场景等价证明）、R-38 真实权限实现（checkSelfPermission + GRANTED/DENIED 语义）、修复 PROJECT-001I 误删的 2 个生产函数（文件曾无法编译）、R-31 精确定位为 SNI 级封锁且工具覆盖机制无效、G05-072 AH1-AH6 结构守卫；新增 R-39** |
 | [PROJECT-002.md](PROJECT-002.md) | PROJECT-002 | SERVER | 完成 | 2026-10-08 | 框架握手与会话层：拒绝优先握手、版本窗口、能力保留区间、SessionState 6 态冻结相变表、确定性虚拟 IP 推导；34 项测试 |
 | [PROJECT-003.md](PROJECT-003.md) | PROJECT-003 | SEC | 部分完成（7/8） | 2026-10-08 v2.0 | 安全核心：node_id 派生、防重放三件套、通道绑定、SealedBlob 两级信封、WriteAuthorization；attestation/TEE 因无硬件 SKIPPED |
 | [PROJECT-004.md](PROJECT-004.md) | PROJECT-004 | NET | SKIPPED（硬件未就绪） | 2026-10-08 v2.0 | 资源清单：4 台 StrongBox 设备 + 对称 NAT + CGNAT；2 个独立 per-deployment secret 已生成（仓库外 0600） |
@@ -56,7 +57,7 @@
 | 门禁 | 12 组 / **284 条断言** / 25 个包装器 / **12/12 PASS** |
 | 注入自检 | **24/24** 全部被捕获（13 → 24） |
 | 检查脚本专项负向验证 | **15/15**（L0 白名单 8 + 文案库 7） |
-| Kotlin 测试 | **238/238**（`server` 193 + `frontend-core` 45） |
+| Kotlin 测试 | **245/245**（`server` 193 + `frontend-core` 52） |
 | CI 入口 | **4 阶段** fail-closed（门禁 / 注入自检 / Python 预言机 / Kotlin × 2 模块） |
 | 状态棘轮 | 2 组：R-10 `MITIGATED` / R-07 `false`（**未被越权翻转**） |
 | R-10 | 35 断言（Python）+ **27 语义断言 / 9 拒绝用例**（Kotlin），差异为空 |
@@ -78,7 +79,7 @@
 | **R-07 删除权** | **SUBMITTED，0/12 答复** | LEGAL-R07 | G11-102（`legal_input_received: false` 未动） |
 | **R-29 Shamir 未生产化** | OPEN | 生产化计划已登记，**未擅自实现** | G11-109 + 代码注释 + 8a 字段反射断言 |
 | **R-30 CI 阶段 4 需 JDK** | 已缓解（文档化） | 运维 | fail-closed exit 2 |
-| **R-31 CI 不覆盖 Android 编译** | OPEN | 需 `dsf-android` runner | 无 |
+| **R-31 CI 不覆盖 Android 编译** | OPEN（**阻塞点已精确定位**） | 需可访问 `dl.google.com` 的 runner | 官方 `repositories`/`resolve:false` 机制对该场景**无效**（5 次尝试 + 最小复现） |
 | **R-32 denylist 不区分注释/代码** | OPEN | 后续卡提醒 | 安全方向误报 |
 | **R-33 allowBackup 厂商迁移通道残余面** | **新增 OPEN** | DECISION-006 §4.2 | `dataExtractionRules` 全排除（副防线） |
 | **R-34 工具链静默降级** | **新增 OPEN** | 后续卡 | `.gitignore` 精确规则 + GATE-04 独立扫描 |
@@ -108,9 +109,9 @@ Android 硬件 ──► 003 的 attestation / TEE 子项
 GitHub 组织权限 ──► CI runner 注册 / 远端推送
 法务答复 ──► R-07 / 8b / ADR-014
 Android 硬件 ──► 016（e2e 全链路）
-Android 编译环境 ──► R-36 剩余（委托已做，未编译验证）
-新授权（tools/contract, network/easytier, tools/freeze）──► R-37 剩余 5 个脚本
-Android 硬件 + 授权 ──► R-38（declaredRuntimePermissions 桩）
+可访问 dl.google.com 的 runner ──► R-31（Android 编译）
+│                              └─► R-36 真机验证 / R-38 真机验证 / R-39 通用收口（把 androidApp 接入 ci-entry 阶段 4）
+CI runner（任意网络）──► 远端 CI 实跑（当前仅本地）
 ```
 
 ## 报告路径速查
@@ -127,7 +128,8 @@ reports/
 ├── PROJECT-001F.md           前置产出 + D-01/D-02 裁决 + git 首次提交
 ├── PROJECT-001G.md           minSdk 裁决 + 三卡交付
 ├── PROJECT-001H.md           17 条假门禁修复 + 逐规则矩阵 287/287
-├── PROJECT-001I.md           ★ 本阶段总报告（R-36 委托 + R-37 掏空检测 + G11-140 三层）
+├── PROJECT-001I.md           R-36 委托 + R-37 掏空检测 + G11-140 三层
+├── PROJECT-001J.md           ★ 本阶段总报告（R-37 闭环 11/11 + R-38 修复 + 修复 001I 生产缺陷）
 ├── PROJECT-002.md            框架握手与会话层（拒绝优先 + 6 态相变表）
 ├── PROJECT-003.md            安全核心（防重放 / 身份 / 密封 / 写授权）
 ├── PROJECT-004.md            EasyTier 资源准备（SKIPPED + 2 secret 已生成）
@@ -151,6 +153,15 @@ reports/
 ├── framework/docs/PROJECT-001H/02-gate-hardening.md     G05-060 + 执行器 7 处守卫
 ├── framework/docs/PROJECT-001H/03-risk-and-gates.md      风险与门禁刷新
 └── tools/gate/injection-matrix.py                        逐规则注入矩阵执行器
+
+--- PROJECT-001J 配套文档 ---
+framework/docs/PROJECT-001J/01-r37-full-closure.md       R-37 全量闭环（11/11）
+framework/docs/PROJECT-001J/02-r38-real-permissions.md  R-38 真实权限实现
+framework/docs/PROJECT-001J/03-android-build-check.md   R-31 编译可行性评估
+framework/docs/PROJECT-001J/04-gate-delta.md            门禁增量
+framework/docs/PROJECT-001J/05-risk-and-gates.md        风险与门禁刷新
+framework/docs/PROJECT-001J/baseline-scripts.txt        改造等价性基线（30 场景）
+tools/gate/checks/android-host-invariants.sh            Android 宿主结构与权限不变量
 
 --- PROJECT-001I 配套文档 ---
 framework/docs/PROJECT-001I/01-r36-closure.md              R-36 androidApp 单 oracle

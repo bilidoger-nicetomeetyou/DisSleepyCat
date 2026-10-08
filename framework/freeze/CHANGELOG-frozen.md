@@ -782,3 +782,128 @@ PROJECT-001H 把 `preflightFor(sdkInt, …)` 放进 `frontend-core`，
 | SEC | SEC-010 | **APPROVE** | 本 CR 的两条新规则均为**收紧**方向（禁止内联副本），无放宽；53 个被冻结的检查点 id 使「掏空」与「新增检查」都必须走冻结变更 |
 
 **计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+---
+
+## CR-012 — R-37 全量闭环（10/10）+ R-38 修复 + Android 宿主结构守卫
+
+| 项 | 值 |
+|---|---|
+| 类型 | 门禁规则新增 + 门禁规则字段新增 + **生产缺陷修复** |
+| 新增门禁规则 | GATE-05 **G05-072**（1 条，5 个冻结检查点） |
+| 规则字段新增 | 5 条 `run_script` 规则新增冻结 `expect_assertions`（共 **22** 个 id） |
+| 机械化 | `tools/gate/checks/android-host-invariants.sh` |
+| 门禁断言 | 289 → **290** |
+| 冻结检查点 id | 53 → **80** |
+| 策略级注入 | 45 → **53**（+8） |
+| 状态 | **ACCEPTED**（ARCH-011 + SEC-011，2026-10-08） |
+
+### 一、**生产缺陷修复**：PROJECT-001I 误删两个函数
+
+PROJECT-001I 修改 `ForegroundHostService.kt` 时，以「从 `fun preflightApi34`
+之后第一个 `}`」为替换区间边界。改写后的函数**没有**闭合大括号，
+该边界一路吞到下一个函数结尾，导致：
+
+| 被删内容 | 后果 |
+|---|---|
+| `declaredRuntimePermissions()` 定义 | `preflightApi34` 引用未定义符号 |
+| `ensureStartedIfNeeded()` **整个函数** | `onStartCommand` 引用未定义符号 |
+
+**该文件无法编译。** 未被发现的原因三重叠加：
+
+1. R-31：androidApp 无法编译验证 —— 唯一能抓到的防线本来就不可用
+2. 无任何门禁断言该文件的结构
+3. 改动**已提交**，`git diff` 为空 —— **破坏成为基线**，审阅 diff 的人看不到
+
+第 3 点最危险：它把「引入缺陷的那次改动」变成「看不出任何变化的基线」。
+
+本阶段已从 PROJECT-001H 提交恢复两个函数，并重做 R-36 委托与 R-38 实现。
+
+> **可推广教训（三次同族事件的第三次）**：
+> 「无执行验证的改动」第一次是报告声称与实际不符（PROJECT-001E 的依赖），
+> 第二次是注入 harness 删库（PROJECT-001H 的 H1），
+> **第三次是这次 —— 直接改坏了生产源码并提交**。
+> 三次的共同点：**没有第二实现或执行验证**。
+> 前两次损失的是工具与仓库，第三次损失的是**可编译性**。
+
+### 二、**AH1：把「文件结构」变成机械断言**
+
+`G05-072` / `android-host-invariants.sh`：
+
+| 检查 | 断言 | 防的是什么 |
+|---|---|---|
+| AH1 | 宿主服务 7 个必需入口点必须存在 | PROJECT-001I 事故形态（编辑无法编译的文件） |
+| AH3 | Manifest 必须声明 4 个 `FOREGROUND_SERVICE_*` 精确类型权限 | 代码用到的权限未在 Manifest 声明 |
+| AH4 | Manifest 无重复 `<uses-permission>` | 重复声明 |
+| AH5 | 权限查询必须是 `checkSelfPermission`；禁止 `PermissionChecker` / `BuildConfig` 变体 | 约束 27 |
+| AH6 | 权限查询不得以 `emptySet()` 兜底 | R-38 桩回归 |
+
+五条各附负向验证，全部命中（含「删掉 `ensureStartedIfNeeded`」这一事故形态）。
+
+> AH1 是**已发生的真实事故**驱动的守卫，不是「为看起来更严」而新增
+> （PROJECT-001H 约束 25）。AH3–AH6 与 R-38 同源。
+
+### 三、R-37 全量闭环（10/10）
+
+余下 5 个 `run_script` 脚本完成结构化输出插桩：
+
+| 规则 | 脚本 | 检查点 id |
+|---|---|---|
+| `G02-060` | `tools/contract/fixtures/run-fixtures.sh` | 3 |
+| `G04-010` | `network/easytier/verify-topology.sh` | 5 |
+| `G11-030` | `tools/contract/check-reserved.sh` | 4 |
+| `G11-051` | `tools/contract/check-negative-contract.sh` | 5 |
+| `G12-040` | `tools/freeze/verify-freeze.sh` | 5 |
+
+**等价性证明**：10 脚本 × **30 场景**（含 8 类已知违规注入），
+改造前后**退出码 + 全部 FAIL 行集合逐行一致**。
+
+4 类掏空（首行 `exit 0` / 删检查点 / 清空 `assertions` / 移除输出定义）
+在 5 个新脚本上全部被对应规则捕获。
+
+#### **更正 CR-011 的一处不准确表述**
+
+CR-011 写道「若 helper 被掏空成恒输出空数组，则**全部**脚本的 `assertions` 变空」。
+
+**该表述不准确。** 实测：`_result.sh` 只被 **bash** 脚本共用（5 个）；
+**Python 内核**的 5 个脚本自带 emit 语句，不经 helper。
+
+实测掏空 `_result.sh` 的结果与该边界完全一致：5 个 bash 脚本对应的规则捕获，
+5 个 Python 脚本对应的规则不受影响。
+
+即：**共用 helper 不覆盖 Python 内核脚本**，这一点此前未被记录。
+现更正于此，避免后续据错误前提做设计。
+
+### 四、R-38：`declaredRuntimePermissions()` 桩 -> 真实实现
+
+```
+private fun declaredRuntimePermissions(): Set<String> {
+    val states = HostServiceKind.permissionStates(HostServiceKind.entries.toList()) { perm ->
+        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
+            HostServiceKind.PermissionState.GRANTED
+        } else {
+            HostServiceKind.PermissionState.DENIED
+        }
+    }
+    return states.filterValues { it == PermissionServiceState -> GRANTED }.keys
+}
+```
+
+| 约束 | 落实 |
+|---|---|
+| 约束 27：用 `checkSelfPermission` | ✅ 平台 API，**不引入新依赖**（R-31 下无法编译验证，新依赖可能编译不过而无人发现） |
+| 权限清单与 `requiredFor` 一一对应 | ✅ `allRuntimePermissions(requiredFor(...))` = 4 项，7 项新测试锁定 |
+| GRANTED 与 DENIED 两类语义 | ✅ 新增 `PermissionState` 枚举；只返回 granted 集合会**丢掉 DENIED 这一侧**，使「全部拒绝」与「根本没查」不可区分 —— 那正是原桩的形态 |
+| 无兜底路径 | ✅ `probe` 异常向上抛出，测试 `testPermissionProbeFailurePropagates` 锁定 |
+
+判定逻辑放在 `frontend-core`（**纯 JVM，可在无 Android SDK 的 CI 上测**），
+平台查询只留在 `androidApp`。
+
+### 五、签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-011 | **APPROVE** | 修复了一处**已提交的生产缺陷**；AH1 由真实事故驱动，非预防性加规则 |
+| SEC | SEC-011 | **APPROVE** | 本 CR 的守卫全部为**收紧**方向（必需入口点、权限声明完整、无兜底）；22 + 5 = 27 个新增被冻结的检查点 id 使「掏空」与「新增检查」均须走冻结变更 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。

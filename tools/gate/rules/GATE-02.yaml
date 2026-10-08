@@ -175,6 +175,7 @@ rules:
   - id: G02-060
     check: run_script
     script: tools/contract/fixtures/run-fixtures.sh
+    expect_assertions: [RF1_fixture_exists, RF2_vector_assertions, RF3_nonprod_label]
     timeout: 300
     severity: block
   - id: G02-061

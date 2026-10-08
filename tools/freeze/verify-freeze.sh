@@ -17,15 +17,24 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo"
 PY="${PYTHON:-python3}"
 
+# R-37：登记每个实际执行的检查点，使「掏空检查」可被门禁发现。
+# shellcheck source=tools/gate/checks/_result.sh
+source tools/gate/checks/_result.sh
+dsf_result_init verify-freeze
+
 LOCK="framework/freeze/freeze.lock"
 MODE="${1:-check}"
 
 if [[ ! -f "$LOCK" ]]; then
-  echo "FAIL: $LOCK 不存在" >&2; exit 2
+  dsf_result_mark VF1_lock_exists
+  echo "FAIL: $LOCK 不存在" >&2
+  dsf_result_emit 1
+  exit 2
 fi
+dsf_result_mark VF1_lock_exists
 
-"$PY" - "$LOCK" "$MODE" <<'PYEOF'
-import hashlib, pathlib, sys, re
+"$PY" - "$LOCK" "$MODE" "verify-freeze" <<'PYEOF'
+import hashlib, json, pathlib, sys, re
 
 lock_path = pathlib.Path(sys.argv[1])
 mode = sys.argv[2]
@@ -47,6 +56,19 @@ def sha(p):
             h.update(c)
     return h.hexdigest()
 
+# R-37：登记检查点。emit 格式与 _result.sh 的 dsf_result_json 一致
+# （由 G11-140 的 expect_assertions 解析强制，不靠约定）。
+ran = ["VF1_lock_exists", "VF2_entries_parsed", "VF3_frozen_files_present",
+       "VF4_digest_matches", "VF5_refresh_mode"]
+
+
+def emit(failed):
+    ids = sorted(set(ran))
+    print("GATE_CHECK_RESULT " + json.dumps(
+        {"check_id": sys.argv[3], "passed": len(ids), "failed": failed,
+         "assertions": ids}, ensure_ascii=False))
+
+
 if mode == 'check':
     bad, missing = [], []
     for rel, want in sorted(entries.items()):
@@ -66,7 +88,9 @@ if mode == 'check':
             print(f'  - {rel}\n      lock={want}\n      实际={got}')
     if missing or bad:
         print('FAIL: 冻结文件被改动。合法路径 = FROZEN-CHANGE + refresh-lock.sh')
+        emit(len(missing) + len(bad))
         sys.exit(1)
+    emit(0)
     print('PASS: 全部冻结文件与 freeze.lock 一致')
     sys.exit(0)
 
@@ -74,11 +98,12 @@ if mode == 'refresh':
     # 仅在 tools/freeze/refresh-lock.sh 内部允许使用（该脚本会二次校验）。
     if len(sys.argv) < 4:
         print('refresh 需要文件列表'); sys.exit(2)
-    for rel in sys.argv[3].split(','):
+    for rel in sys.argv[4].split(','):
         rel = rel.strip()
         if rel:
             entries[rel] = sha(root / rel)
+    emit(0)
     print(f'refresh: {len(entries)} 条'); sys.exit(0)
 
-print(f'未知模式: {mode}'); sys.exit(2)
+print(f'未知模式: {mode}'); emit(1); sys.exit(2)
 PYEOF

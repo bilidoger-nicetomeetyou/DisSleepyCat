@@ -152,3 +152,16 @@ rules:
     files: [app/androidApp/src/ForegroundHostService.kt]
     pattern: 'SDK_INT\s*<\s*34'
     severity: block
+
+  # --- Android 宿主结构与权限不变量（PROJECT-001J B/D；R-38 + 001I 事故）---
+  #
+  # AH1 防的是 PROJECT-001I 的真实事故：改写 androidApp 时误删
+  # `declaredRuntimePermissions()` 与整个 `ensureStartedIfNeeded()`，
+  # 文件无法编译却无人发现（R-31 唯一能抓的防线不可用 + 无结构断言），
+  # 且改动提交后 `git diff` 为空 —— **破坏成为基线**，审阅者看不到。
+  - id: G05-072
+    check: run_script
+    script: tools/gate/checks/android-host-invariants.sh
+    expect_assertions: [AH1_entry_points, AH3_manifest_permissions, AH4_no_duplicate_permission, AH5_real_permission_query, AH6_no_fallback]
+    timeout: 120
+    severity: block

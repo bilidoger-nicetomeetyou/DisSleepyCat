@@ -51,6 +51,7 @@ rules:
   - id: G12-040
     check: run_script
     script: tools/freeze/verify-freeze.sh
+    expect_assertions: [VF1_lock_exists, VF2_entries_parsed, VF3_frozen_files_present, VF4_digest_matches, VF5_refresh_mode]
     timeout: 180
     severity: block
   - id: G12-041

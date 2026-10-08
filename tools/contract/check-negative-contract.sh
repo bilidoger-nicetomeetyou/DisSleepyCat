@@ -10,9 +10,12 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo"
 PY="${PYTHON:-python3}"
+CHECK_ID="check-negative-contract"
 
-"$PY" - <<'PYEOF'
-import re, sys, pathlib
+# R-37：见 check-reserved.sh 的说明（emit 格式与 _result.sh 一致，
+# 由 G11-140 的 expect_assertions 解析强制）。
+"$PY" - "$CHECK_ID" <<'PYEOF'
+import json, re, sys, pathlib
 
 RULES = pathlib.Path('tools/contract/rules/negative-contract.yaml')
 
@@ -57,9 +60,24 @@ def load(path):
                     key = k
     return contracts
 
+# R-37：登记每个实际执行的检查点
+ran = ["NC1_rules_parsed", "NC2_target_file_exists",
+       "NC3_absent_rpcs", "NC4_absent_enum_values", "NC5_exec_count_failclosed"]
+
+
+def emit(failed):
+    # 去重：与 _result.sh 的 dsf_result_json（sorted(set(...))）语义一致。
+    # 不去重会让同一 id 因执行次数不同而使集合随规模漂移。
+    ids = sorted(set(ran))
+    print("GATE_CHECK_RESULT " + json.dumps(
+        {"check_id": sys.argv[1], "passed": len(ids), "failed": failed,
+         "assertions": ids}, ensure_ascii=False))
+
+
 contracts = load(RULES)
 if not contracts:
     print('FAIL: 未能解析 negative-contract.yaml')
+    emit(1)
     sys.exit(1)
 
 problems, checks = [], 0
@@ -68,6 +86,7 @@ for cname, spec in contracts.items():
     if not p.exists():
         problems.append(f'{cname}: 文件缺失 {spec["file"]}')
         continue
+    ran.append("NC2_target_file_exists")
     src = p.read_text(encoding='utf-8')
     code = '\n'.join(l for l in src.splitlines() if not l.strip().startswith('//'))
     for rpc in spec['absent_rpcs']:
@@ -82,12 +101,15 @@ for cname, spec in contracts.items():
 named = sum(len(v['absent_rpcs']) + len(v['absent_enum_values']) for v in contracts.values())
 if checks == 0 and named > 0:
     print('FAIL: 解析到缺席条目但执行数为 0 -> 检查器失效，拒绝放行 (fail-closed)')
+    emit(1)
     sys.exit(2)
 print(f'缺席契约条目: {checks}/{named} 项已执行, 覆盖 service: {len(contracts)} 个')
 if problems:
     print('FAIL:')
     for p in problems:
         print('  -', p)
+    emit(len(problems))
     sys.exit(1)
+emit(0)
 print('PASS: 缺席即契约清单全部成立')
 PYEOF

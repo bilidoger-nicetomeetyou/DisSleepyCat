@@ -74,6 +74,48 @@ SCENARIOS: list[tuple[str, str, str, str]] = [
      "s=s.replace('__pycache__/','__pycache__/   # injected',1)"),
     ("tools/gate/checks/repo-hygiene.sh", "bad:untracked_gate_script",
      ".gitignore", "raise SystemExit(77)"),
+    # --- PROJECT-001J A2：checks/ 之外的 5 个 run_script 脚本（3 场景/脚本）---
+    ("tools/contract/fixtures/run-fixtures.sh", "normal", None, None),
+    ("tools/contract/fixtures/run-fixtures.sh", "bad:fixture_missing",
+     "tools/contract/fixtures/same-person.json", "raise SystemExit(77)"),
+    ("tools/contract/fixtures/run-fixtures.sh", "bad:vector_expectation",
+     "tools/contract/fixtures/same-person.json",
+     "import json\n"
+     "d = json.loads(src)\n"
+     "d['cases'][1]['account_id'] = 'A' * 38\n"
+     "s = json.dumps(d, ensure_ascii=False, indent=2) + chr(10)"),
+    ("network/easytier/verify-topology.sh", "normal", None, None),
+    ("network/easytier/verify-topology.sh", "bad:exit_node_enabled",
+     "network/easytier/easytier.frozen.params.yaml",
+     "s = s.replace('  exit_node:' + chr(10) + '    enabled: false',"
+     " '  exit_node:' + chr(10) + '    enabled: true', 1)"),
+    ("network/easytier/verify-topology.sh", "bad:rules_missing",
+     "network/easytier/rules.yaml", "raise SystemExit(77)"),
+    ("tools/contract/check-reserved.sh", "normal", None, None),
+    # 注意锚点必须是 **message 级** reserved 尾段：
+    # check-reserved.sh 只检查 kind == 'message'，enum 内的 reserved 不在其范围
+    # （初版误用 framework.proto 的 enum 段 reserved 1000..1999，场景静默无效）。
+    ("tools/contract/check-reserved.sh", "bad:reserved_tail_removed",
+     "proto/account/v1/account.proto",
+     "s = s.replace('  reserved 8 to 27;' + chr(10), '', 1)"),
+    ("tools/contract/check-reserved.sh", "bad:field_uses_reserved_number",
+     "proto/account/v1/account.proto",
+     "s = s.replace('  reserved 8 to 27;', '  string __INJECTED = 8;' + chr(10)"
+     " + '  reserved 8 to 27;', 1)"),
+    ("tools/contract/check-negative-contract.sh", "normal", None, None),
+    ("tools/contract/check-negative-contract.sh", "bad:absent_rpc_present",
+     "proto/account/v1/account.proto",
+     "s = s.replace('  rpc ResolveAccount(',"
+     " '  rpc DeleteAccount(dsf.framework.v1.Meta) returns (dsf.framework.v1.Meta);' + chr(10)"
+     " + '  rpc ResolveAccount(', 1)"),
+    ("tools/contract/check-negative-contract.sh", "bad:rules_missing",
+     "tools/contract/rules/negative-contract.yaml", "raise SystemExit(77)"),
+    ("tools/freeze/verify-freeze.sh", "normal", None, None),
+    ("tools/freeze/verify-freeze.sh", "bad:frozen_file_modified",
+     "buf.yaml",
+     "s = s + chr(10) + '# PROJECT-001J 探测用注入行' + chr(10)"),
+    ("tools/freeze/verify-freeze.sh", "bad:lock_missing",
+     "framework/freeze/freeze.lock", "raise SystemExit(77)"),
 ]
 
 

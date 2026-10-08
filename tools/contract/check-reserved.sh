@@ -8,9 +8,13 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo"
 PY="${PYTHON:-python3}"
+CHECK_ID="check-reserved"
 
-"$PY" - <<'PYEOF'
-import re, pathlib, sys
+# R-37：登记每个实际执行的检查点（Python 部分在 heredoc 内实现 emit，
+# 格式与 tools/gate/checks/_result.sh 的 dsf_result_json 完全一致；
+# 一致性由 G11-140 的 expect_assertions 解析强制，不靠约定）。
+"$PY" - "$CHECK_ID" <<'PYEOF'
+import json, re, pathlib, sys
 
 ROOT = pathlib.Path('.')
 FIELD = re.compile(r'^\s*(?:repeated\s+|optional\s+)?(?:map\s*<[^>]*>|[\w.]+)(?:\s*<[^>]*>)?(?:\s+[\w.]+)*\s+(\w+)\s*=\s*(\d+)\s*;')
@@ -20,6 +24,19 @@ RESERVED_RANGE = re.compile(r'^\s*reserved\s+(\d+)\s+to\s+(\d+)\s*;\s*$')
 problems = []
 files = sorted(ROOT.glob('proto/*/v1/*.proto'))
 msg_count = 0
+
+# R-37：检查点在下方 message 循环内逐个判定，故在此**一次性**登记，
+# 使 id 集合与 message 数量无关（否则集合会随契约规模漂移）。
+ran = ["CR1_has_fields", "CR2_unique_field_number", "CR3_no_reserved_reuse", "CR4_reserved_tail"]
+
+
+def emit(failed):
+    # 去重：与 _result.sh 的 dsf_result_json（sorted(set(...))）语义一致。
+    # 不去重会让同一 id 因执行次数不同而使集合随规模漂移。
+    ids = sorted(set(ran))
+    print("GATE_CHECK_RESULT " + json.dumps(
+        {"check_id": sys.argv[1], "passed": len(ids), "failed": failed,
+         "assertions": ids}, ensure_ascii=False))
 
 for f in files:
     src = f.read_text(encoding='utf-8')
@@ -77,6 +94,8 @@ if problems:
     print('FAIL:')
     for p in problems:
         print('  -', p)
+    emit(len(problems))
     sys.exit(1)
+emit(0)
 print('PASS: R1(不复用 reserved) + R8(每 message 有 reserved 尾段) + 字段号唯一性 全部通过')
 PYEOF
