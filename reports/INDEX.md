@@ -17,6 +17,7 @@
 | [PROJECT-001E.md](PROJECT-001E.md) | PROJECT-001E | ARCH | 完成 | 2026-10-08 | FE 解禁与 8a 启动：017/006/008-8a/002 四卡全部交付；135 测试通过；抓到 2 个真实缺陷；CI 接线完成 |
 | [PROJECT-001F.md](PROJECT-001F.md) | PROJECT-001F | ARCH | 完成 | 2026-10-08 | **端到端推进与前置产出：D-01/D-02 最终裁决落地、015/013/011/009 交付、F1/F2 门禁从 SKIPPED 转落地（274→284 断言）、git 首次提交** |
 | [PROJECT-001H.md](PROJECT-001H.md) | PROJECT-001H | ARCH | 完成 | 2026-10-08 | **技术债清理与门禁加固：发现并修复 17 条假门禁（历时 7 阶段从未执行，指向不存在路径）、逐规则注入矩阵 287/287、执行器 7 处 fail-closed 守卫、DECISION-006 §6 落地（G05-060）、修好即抓出契约拼写缺陷、有效断言 268→287** |
+| [PROJECT-001I.md](PROJECT-001I.md) | PROJECT-001I | ARCH | 完成 | 2026-10-08 | **剩余工程债闭环：R-36 androidApp 委托（单 oracle 2 条新规则 + 改造前负向验证）、R-37 结构化输出（4 类掏空全部机械可检 + 逐脚本等价证明，5/10 部分闭环）、G11-140 扩到 checks/** + runner.py（三层 + 每层对照组）、pairwise 静态 0 对 + 动态 289/289；R-21 第 8 类（工具并发污染）实测并收口；新增 R-38** |
 | [PROJECT-002.md](PROJECT-002.md) | PROJECT-002 | SERVER | 完成 | 2026-10-08 | 框架握手与会话层：拒绝优先握手、版本窗口、能力保留区间、SessionState 6 态冻结相变表、确定性虚拟 IP 推导；34 项测试 |
 | [PROJECT-003.md](PROJECT-003.md) | PROJECT-003 | SEC | 部分完成（7/8） | 2026-10-08 v2.0 | 安全核心：node_id 派生、防重放三件套、通道绑定、SealedBlob 两级信封、WriteAuthorization；attestation/TEE 因无硬件 SKIPPED |
 | [PROJECT-004.md](PROJECT-004.md) | PROJECT-004 | NET | SKIPPED（硬件未就绪） | 2026-10-08 v2.0 | 资源清单：4 台 StrongBox 设备 + 对称 NAT + CGNAT；2 个独立 per-deployment secret 已生成（仓库外 0600） |
@@ -107,7 +108,9 @@ Android 硬件 ──► 003 的 attestation / TEE 子项
 GitHub 组织权限 ──► CI runner 注册 / 远端推送
 法务答复 ──► R-07 / 8b / ADR-014
 Android 硬件 ──► 016（e2e 全链路）
-androidApp 委托 preflightFor ──► R-36 闭环（需改 app/androidApp，本卡未授权）
+Android 编译环境 ──► R-36 剩余（委托已做，未编译验证）
+新授权（tools/contract, network/easytier, tools/freeze）──► R-37 剩余 5 个脚本
+Android 硬件 + 授权 ──► R-38（declaredRuntimePermissions 桩）
 ```
 
 ## 报告路径速查
@@ -123,7 +126,8 @@ reports/
 ├── PROJECT-001E.md           FE 解禁 + 8a 启动 + CI 接线 + 治理
 ├── PROJECT-001F.md           前置产出 + D-01/D-02 裁决 + git 首次提交
 ├── PROJECT-001G.md           minSdk 裁决 + 三卡交付
-├── PROJECT-001H.md           ★ 本阶段总报告（17 条假门禁修复 + 逐规则矩阵 287/287）
+├── PROJECT-001H.md           17 条假门禁修复 + 逐规则矩阵 287/287
+├── PROJECT-001I.md           ★ 本阶段总报告（R-36 委托 + R-37 掏空检测 + G11-140 三层）
 ├── PROJECT-002.md            框架握手与会话层（拒绝优先 + 6 态相变表）
 ├── PROJECT-003.md            安全核心（防重放 / 身份 / 密封 / 写授权）
 ├── PROJECT-004.md            EasyTier 资源准备（SKIPPED + 2 secret 已生成）
@@ -147,3 +151,15 @@ reports/
 ├── framework/docs/PROJECT-001H/02-gate-hardening.md     G05-060 + 执行器 7 处守卫
 ├── framework/docs/PROJECT-001H/03-risk-and-gates.md      风险与门禁刷新
 └── tools/gate/injection-matrix.py                        逐规则注入矩阵执行器
+
+--- PROJECT-001I 配套文档 ---
+framework/docs/PROJECT-001I/01-r36-closure.md              R-36 androidApp 单 oracle
+framework/docs/PROJECT-001I/02-r37-structured-output.md     R-37 结构化输出与掏空检测
+framework/docs/PROJECT-001I/03-g11-140-extension.md        G11-140 三层边界扩展
+framework/docs/PROJECT-001I/04-pairwise-matrix.md           规则相互作用检查
+framework/docs/PROJECT-001I/pairwise-report.md              pairwise 结果
+framework/docs/PROJECT-001I/baseline-scripts.txt            改造等价性基线
+tools/gate/pairwise-matrix.py                               规则相互作用检查器
+tools/gate/script-equivalence.py                            检查脚本等价性验证器
+tools/gate/checks/_result.sh                                GATE_CHECK_RESULT 输出
+tools/gate/checks/_engine_scan.py                           层 1b 静态守卫扫描

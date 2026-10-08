@@ -260,6 +260,7 @@ rules:
   - id: G07-120
     check: run_script
     script: tools/gate/checks/knowledge-corpus.sh
+    expect_assertions: [C1, C10, C2, C3, C4, C5, C6, C7, C8, C9]
     timeout: 180
     severity: block
   - id: G07-121

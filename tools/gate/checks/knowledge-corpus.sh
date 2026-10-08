@@ -32,8 +32,8 @@ for f in "$ZH" "$EN"; do
 done
 
 PY="${PYTHON:-python3}"
-exec "$PY" - "$ZH" "$EN" <<'PYEOF'
-import sys, re, pathlib
+exec "$PY" - "$ZH" "$EN" "C1" <<'PYEOF'
+import sys, re, pathlib, json
 
 # 熵下限（ADR-017 §4），独立于被检文件声明的 floor，双向校验
 CONTRACT_ENTROPY_FLOOR = 12
@@ -48,6 +48,20 @@ MT_MARKERS = ["machine_translation", "auto_translate", "mt_fallback",
               "machine_translated", "machine-generated"]
 
 errs = []
+
+# R-37：登记实际执行的检查点（掏空检查 -> id 消失 -> 门禁发现）。
+ran = list(sys.argv[3:]) if len(sys.argv) > 3 else []
+
+
+def mark(cid):
+    if cid not in ran:
+        ran.append(cid)
+
+
+def emit(failed):
+    print("GATE_CHECK_RESULT " + json.dumps(
+        {"check_id": "knowledge-corpus", "passed": len(ran),
+         "failed": failed, "assertions": sorted(ran)}, ensure_ascii=False))
 
 def strip_comment(line):
     out = []
@@ -147,6 +161,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
     text = p.read_text(encoding="utf-8")
 
     # --- C7 机器翻译兜底标记 ---
+    mark("C7")
     lowered = text.lower()
     for marker in MT_MARKERS:
         if marker in lowered:
@@ -154,6 +169,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
                         f" —— 机器翻译会静默改变熵与泄漏评估（R17-C4 明确禁止）")
 
     # --- C2 active_locales 恰为 [zh-CN, en] ---
+    mark("C2")
     active = top_list(text, "active_locales")
     if active is None:
         errs.append(f"C2 [{locale}]: 缺少 active_locales 键（R17-C3）")
@@ -165,6 +181,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
             errs.append(f"C2 [{locale}]: 本文件 locale 未出现在 active_locales 中")
 
     # --- C3 条数上限 ---
+    mark("C3")
     declared_cap = top_scalar(text, "max_templates_per_locale")
     if declared_cap is None:
         errs.append(f"C3 [{locale}]: 缺少 max_templates_per_locale（R17-C1）")
@@ -179,6 +196,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
                         f"（R17-C1：文案库是安全资产，每条都需熵评估与泄漏评审）")
 
     # --- C6 缺 locale 兜底必须是跳过 ---
+    mark("C6")
     fallback = top_scalar(text, "missing_locale_fallback")
     if fallback != REQUIRED_FALLBACK:
         errs.append(f"C6 [{locale}]: missing_locale_fallback={fallback!r}，"
@@ -193,6 +211,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
                     f"（ADR-017 §4）")
 
     # --- C4 允许的因子类 ---
+    mark("C4")
     allowed_classes = top_list(text, "included_factor_classes") or []
 
     # --- 模板条目 ---
@@ -231,6 +250,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
         if cls not in allowed_classes:
             errs.append(f"C4 [{locale}/{tid}]: factor_class={cls!r} 不在 "
                         f"included_factor_classes={allowed_classes} 内")
+        mark("C5")
         if cls not in ("T1",):
             # C5 T2 及以后必须 leak_measured: true（R17-C2）
             if leak != "true":
@@ -238,6 +258,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
                             f"且 leak_measured={leak!r} —— "
                             f"T2 类未实测旁听泄漏量前不得入库（R17-C2）")
 
+        mark("C8")
         # C8 熵下限
         if ent is None:
             errs.append(f"C8 [{locale}/{tid}]: 缺 entropy_bits")
@@ -249,6 +270,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
             except ValueError:
                 errs.append(f"C8 [{locale}/{tid}]: entropy_bits 非整数 {ent!r}")
 
+        mark("C9")
         # C9 答案空间必须开放集（禁暴力枚举面）
         if space != "open_set":
             errs.append(f"C9 [{locale}/{tid}]: answer_space={space!r}，"
@@ -267,6 +289,7 @@ for path, locale in ((sys.argv[1], "zh-CN"), (sys.argv[2], "en")):
     texts_by_locale[locale] = texts
 
 # --- C10 两个 locale 必须独立撰写，而非翻译 ---
+mark("C10")
 zh_texts = set(texts_by_locale.get("zh-CN", []))
 en_texts = set(texts_by_locale.get("en", []))
 overlap = zh_texts & en_texts
@@ -277,8 +300,10 @@ if overlap:
 if errs:
     for e in errs:
         print("FAIL", e)
+    emit(len(errs))
     sys.exit(1)
 
+emit(0)
 print(f"PASS: 知识因子文案库校验通过"
       f"（zh-CN {len(ids_by_locale.get('zh-CN', []))} 条 / "
       f"en {len(ids_by_locale.get('en', []))} 条，"

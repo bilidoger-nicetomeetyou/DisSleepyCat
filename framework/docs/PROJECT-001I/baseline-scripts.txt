@@ -1,0 +1,32 @@
+### tools/gate/checks/backup-rules.sh | normal | rc=0
+### tools/gate/checks/backup-rules.sh | bad:allowBackup_true | rc=1
+FAIL: android:allowBackup='true'，必须为 "false"
+### tools/gate/checks/backup-rules.sh | bad:missing_rules_file | rc=1
+FAIL: 文件缺失 app/androidApp/res/xml/backup_rules.xml（缺文件等于该层防线不存在）
+### tools/gate/checks/gate-engine-integrity.sh | normal | rc=0
+### tools/gate/checks/gate-engine-integrity.sh | bad:zero_match_glob | rc=1
+FAIL: GATE-05.yaml: G05-998 files glob 未匹配任何文件 ['app/nope-not-here/**']（作用范围为空）
+FAIL: 引擎完整性检查未通过（1 项）
+### tools/gate/checks/gate-engine-integrity.sh | bad:dup_rule_id | rc=1
+FAIL: 引擎完整性检查未通过（1 项）
+### tools/gate/checks/knowledge-corpus.sh | normal | rc=0
+### tools/gate/checks/knowledge-corpus.sh | bad:entropy_below_floor | rc=1
+FAIL C8 [zh-CN/t1_shared_transition_kind]: entropy_bits=8 < 下限 12（ADR-017 §4）
+### tools/gate/checks/knowledge-corpus.sh | bad:missing_locale | rc=1
+FAIL C2 [zh-CN]: active_locales=['zh-CN', 'ja-JP']，R17-C3 要求 P0 只冻结 ['zh-CN', 'en']
+### tools/gate/checks/l0-offline-whitelist.sh | normal | rc=0
+### tools/gate/checks/l0-offline-whitelist.sh | bad:offline_pending | rc=1
+FAIL V5: default_offline_outcome='pending'，必须为 degrade_to_global_default（R15-C1）
+### tools/gate/checks/l0-offline-whitelist.sh | bad:w3_removed | rc=1
+FAIL V3: 条目 [1] 缺 w3_no_persistent_write —— 每条目必须显式声明 W1/W2/W3（R15-C3 机器可判定）
+### tools/gate/checks/repo-hygiene.sh | normal | rc=0
+### tools/gate/checks/repo-hygiene.sh | bad:gitignore_trailing_comment | rc=1
+FAIL W1 .gitignore 行尾注释（会被当作模式的一部分）: __pycache__/   # injected
+### tools/gate/checks/repo-hygiene.sh | bad:untracked_gate_script | rc=1
+FAIL W1: .gitignore 缺失 —— 构建产物与密钥材料将无第一道防线
+FAIL W2 .gitignore 未生效（模式写了但匹配不到）: .build/x.binpb
+FAIL W2 .gitignore 未生效（模式写了但匹配不到）: .idea/x
+FAIL W2 .gitignore 未生效（模式写了但匹配不到）: .kotlin/x
+FAIL W2 .gitignore 未生效（模式写了但匹配不到）: __pycache__/x.pyc
+FAIL W2 .gitignore 未生效（模式写了但匹配不到）: build/x
+FAIL W2 .gitignore 未生效（模式写了但匹配不到）: local.properties

@@ -70,26 +70,14 @@ class ForegroundHostService : Service() {
     }
 
     /**
-     * API 34+ 前置检查。
-     *
+     * API 34+ 前置检查（薄包装，R-36）。版本化逻辑在 [HostServiceKind.preflightFor]；
+     * 本方法只委派 —— `G05-071` 拒绝内联副本，避免两个 oracle 漂移。
      * @return 缺失的运行时权限。**非空时不得调用 `startForeground`。**
      */
-    fun preflightApi34(state: HostSessionState): List<String> {
-        if (Build.VERSION.SDK_INT < 34) return emptyList()
-        val granted = declaredRuntimePermissions()
-        return HostServiceKind.missingRuntimePermissions(
-            HostServiceKind.requiredFor(state),
-            granted,
+    fun preflightApi34(state: HostSessionState): List<String> =
+        HostServiceKind.preflightFor(
+            Build.VERSION.SDK_INT, state, declaredRuntimePermissions(),
         )
-    }
-
-    private fun declaredRuntimePermissions(): Set<String> = emptySet()
-
-    private fun ensureStartedIfNeeded(state: HostSessionState): Int {
-        if (!HostPolicy.requiresForegroundService(state)) {
-            stopForegroundAndSelf()
-            return START_NOT_STICKY
-        }
 
         // API 34+：缺运行时权限时**不启动**，降级而不是崩溃
         val missing = preflightApi34(state)

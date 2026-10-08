@@ -128,5 +128,27 @@ rules:
   - id: G05-060
     check: run_script
     script: tools/gate/checks/backup-rules.sh
+    expect_assertions: [B10_r33_declared, B1_files_exist, B2_manifest_app, B3_allow_backup_false, B4_data_extraction_rules_ref, B5_full_backup_content_ref, B6_allow_backup_single, B7_channel_cloud-backup, B7_channel_device-transfer, B7_der_channels, B8_brc_all_excluded, B9_no_include]
     timeout: 120
+    severity: block
+
+  # --- 前台服务前置检查的单 oracle 约束（PROJECT-001I A / R-36）---
+  #
+  # 版本化的前置检查逻辑住在 `frontend-core` 的 `HostServiceKind.preflightFor`，
+  # 因为那里可在无 Android SDK 的 CI 上测试（R-31）。
+  # 若 `androidApp` 另留一份内联实现，就出现**两个 oracle** ——
+  # 它们迟早漂移，且漂移方向是「一边加了新版本门槛、另一边没加」，
+  # 表现为真机崩溃而 CI 全绿。
+  #
+  # G05-070 保证「委派存在」，G05-071 保证「并行的内联门槛不存在」。
+  # 只加前者不够：把内联判断留着、上面再包一层委派，同样是双 oracle。
+  - id: G05-070
+    check: regex_present
+    files: [app/androidApp/src/ForegroundHostService.kt]
+    pattern: 'HostServiceKind\.preflightFor\('
+    severity: block
+  - id: G05-071
+    check: regex_absent
+    files: [app/androidApp/src/ForegroundHostService.kt]
+    pattern: 'SDK_INT\s*<\s*34'
     severity: block

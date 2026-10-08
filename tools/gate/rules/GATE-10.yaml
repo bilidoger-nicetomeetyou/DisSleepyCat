@@ -128,6 +128,7 @@ rules:
   - id: G11-120
     check: run_script
     script: tools/gate/checks/l0-offline-whitelist.sh
+    expect_assertions: [V1, V2, V3, V4, V5, V6, V7, V8, V9]
     timeout: 120
     severity: block
   - id: G11-121

@@ -44,6 +44,8 @@ import os
 import pathlib
 import re
 import shutil
+import atexit
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -482,6 +484,70 @@ def synth(rule: dict, gate_file: str) -> Mutation:
 
 # --- 执行 ----------------------------------------------------------------
 
+# --- R-21 第 8 类：注入类工具的并发互斥 -----------------------------------
+#
+# 本工具会**临时改动仓库文件**（注入 -> 还原）。若两个实例同时跑：
+#   A 写入的变异会被 B 当成基线读走；B 还原时又会覆盖 A 的变异，
+#   最终留下**任一方都不知道的污染**。
+#
+# 实测已发生（PROJECT-001I）：pairwise-matrix 在变异 buf.yaml 期间，
+# 并发执行了 refresh-lock + gate.sh，把被污染的字节哈希写进 freeze.lock。
+# 门禁转红，而**没有一方主动改过** freeze.lock。
+#
+# **两个注入类工具共用同一个锁**：被保护的资源是「工作树」，
+# 而不是某个工具。PROJECT-001I 实测的污染正是 pairwise-matrix 与
+# refresh-lock 并发造成的 —— 若各自一把锁，恰好挡不住这种组合。
+#
+# 锁用「原子 mkdir + 持有者 PID 存活检查」：
+#   - mkdir 原子 -> 两个实例只有一个能拿到
+#   - 持有者进程死亡 -> 锁自动判定为陈旧并回收（不依赖人工清理）
+DSF_MUTEX_DIR = os.environ.get("DSF_MUTEX_DIR", "/tmp/dsc-mutex")
+DSF_MUTEX_NAME = "REPO_MUTATION"
+DSF_MUTEX_HELD = False
+
+
+def _mutex_acquire() -> None:
+    global DSF_MUTEX_HELD
+    path = pathlib.Path(DSF_MUTEX_DIR) / f"{DSF_MUTEX_NAME}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            path.mkdir()
+            (path / "pid").write_text(str(os.getpid()), encoding="utf-8")
+            DSF_MUTEX_HELD = True
+            return
+        except FileExistsError:
+            owner = ""
+            pf = path / "pid"
+            if pf.is_file():
+                try:
+                    owner = pf.read_text(encoding="utf-8").strip()
+                except OSError:
+                    owner = ""
+            if owner.isdigit():
+                try:
+                    os.kill(int(owner), 0)
+                except OSError:
+                    shutil.rmtree(path, ignore_errors=True)   # 持有者已死 -> 回收
+                    continue
+            sys.stderr.write(
+                f"ERROR: 已有另一个 {DSF_MUTEX_NAME} 实例在运行"
+                f"（锁 {path}）。\\n"
+                f"      并发运行会让两个实例互相还原对方的变异，"
+                f"留下无人知晓的仓库污染。\\n")
+            sys.exit(3)
+
+
+def _mutex_release() -> None:
+    if DSF_MUTEX_HELD:
+        shutil.rmtree(pathlib.Path(DSF_MUTEX_DIR) / f"{DSF_MUTEX_NAME}.lock",
+                      ignore_errors=True)
+
+
+import atexit  # noqa: E402
+atexit.register(_mutex_release)
+
+
 def sha(p: pathlib.Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -501,6 +567,7 @@ def main() -> int:
     ap.add_argument("--json", default=None, help="把矩阵写入该 JSON 路径")
     a = ap.parse_args()
 
+    _mutex_acquire()
     gate_files = ([RULES_DIR / f"{a.gate}.yaml"] if a.gate else sorted(RULES_DIR.glob("GATE-*.yaml")))
     rows = []
     for gf in gate_files:

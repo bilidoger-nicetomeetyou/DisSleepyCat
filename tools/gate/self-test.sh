@@ -264,6 +264,29 @@ inject proto/framework/v1/framework.proto GATE-11 "字段名非 lower_snake_case
   "p='proto/framework/v1/framework.proto';s=open(p,encoding='utf-8').read();open(p,'w',encoding='utf-8').write(s.replace('message Meta {','message Meta {'+chr(10)+'  string BAD_FIELD_NAME = 90;',1))" \
   "G11-011"
 
+# --- PROJECT-001I A：R-36 androidApp 单 oracle（负向验证，约束 27）---
+# 改造前这两条规则先被证明是 FAIL 的（已实测），此处再证其「会捕获漂移」。
+inject app/androidApp/src/ForegroundHostService.kt GATE-05 "撤掉 preflightFor 委派（回到并行实现）" \
+  "p='app/androidApp/src/ForegroundHostService.kt';s=open(p,encoding='utf-8').read();s=s.replace('HostServiceKind.preflightFor(','HostServiceKind.missingRuntimePermissions(',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G05-070"
+inject app/androidApp/src/ForegroundHostService.kt GATE-05 "恢复内联 SDK_INT < 34 版本门槛（两个 oracle）" \
+  "p='app/androidApp/src/ForegroundHostService.kt';s=open(p,encoding='utf-8').read();s=s.replace('        HostServiceKind.preflightFor(','        if (Build.VERSION.SDK_INT < 34) return emptyList()'+chr(10)+'        HostServiceKind.preflightFor(',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G05-071"
+
+# --- PROJECT-001I B：R-37 掏空检测（4 类掏空形态）---
+inject tools/gate/checks/l0-offline-whitelist.sh GATE-10 "掏空 1/4: 脚本首行 exit 0" \
+  "p='tools/gate/checks/l0-offline-whitelist.sh';s=open(p,encoding='utf-8').read();open(p,'w',encoding='utf-8').write('exit 0'+chr(10)+s)" \
+  "G11-120"
+inject tools/gate/checks/l0-offline-whitelist.sh GATE-10 "掏空 2/4: 断言集合被清空" \
+  "p='tools/gate/checks/l0-offline-whitelist.sh';s=open(p,encoding='utf-8').read();s=s.replace('\"assertions\": sorted(ran)','\"assertions\": []',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G11-120"
+inject tools/gate/checks/repo-hygiene.sh GATE-11 "掏空 3/4: 删除一个检查点的登记 (W3 消失)" \
+  "p='tools/gate/checks/repo-hygiene.sh';s=open(p,encoding='utf-8').read();s=s.replace('  dsf_result_mark W3'+chr(10),'',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G11-130"
+inject tools/gate/checks/repo-hygiene.sh GATE-11 "掏空 4/4: 结构化输出定义被移除" \
+  "p='tools/gate/checks/repo-hygiene.sh';s=open(p,encoding='utf-8').read();s=s.replace('source tools/gate/checks/_result.sh','true',1);open(p,'w',encoding='utf-8').write(s)" \
+  "G11-130"
+
 # --- R-34（W3：门禁脚本必须入库）---
 inject_new tools/gate/checks/_probe-injection.sh GATE-11 "新增未入库的门禁脚本 (R-34 / W3)" \
   '#!/usr/bin/env bash
@@ -282,7 +305,19 @@ else
 fi
 
 echo
+echo "== 规则相互作用检查（两两矩阵） =="
+if "$PY" tools/gate/pairwise-matrix.py --static; then
+  pass=$((pass+1)); strategy_pass=$((strategy_pass+1))
+  echo "  [ok  ] 互为反向规则检查（含 D4 负向验证）通过"
+else
+  fail=$((fail+1))
+  echo "  [FAIL] 互为反向规则检查未通过"
+fi
+
+echo
 echo "自检结果: pass=$pass fail=$fail"
-echo "  策略级注入 $strategy_pass 项 + 逐规则矩阵 287 条（机械层，每条规则 1 个）"
+# 规则条数动态取，避免再出现「报告写 287、实际 289」这类陈旧数字
+rule_count="$(grep -ch '^  - id:' tools/gate/rules/GATE-*.yaml | paste -sd+ | bc)"
+echo "  策略级注入 $strategy_pass 项 + 逐规则矩阵 $rule_count 条（机械层，每条规则 1 个）"
 [[ $fail -eq 0 ]] || exit 1
 echo "PASS: 全部注入式自检均被门禁捕获"

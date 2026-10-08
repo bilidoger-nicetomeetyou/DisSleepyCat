@@ -25,12 +25,26 @@ if [[ ! -f "$POLICY" ]]; then
 fi
 
 PY="${PYTHON:-python3}"
-exec "$PY" - "$POLICY" <<'PYEOF'
-import sys, re, pathlib
+exec "$PY" - "$POLICY" "V1" <<'PYEOF'
+import sys, re, pathlib, json
 
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 errs = []
+
+# R-37：登记实际执行的检查点（掏空检查 -> id 消失 -> 门禁发现）。
+ran = list(sys.argv[2:]) if len(sys.argv) > 2 else []
+
+
+def mark(cid):
+    if cid not in ran:
+        ran.append(cid)
+
+
+def emit(failed):
+    print("GATE_CHECK_RESULT " + json.dumps(
+        {"check_id": "l0-offline-whitelist", "passed": len(ran),
+         "failed": failed, "assertions": sorted(ran)}, ensure_ascii=False))
 
 # --- 极简取值 ---
 def strip_comment(line):
@@ -112,6 +126,8 @@ def nested_scalar(text, section, key):
 
 
 # V2 白名单条目存在
+
+mark("V2")
 if "l0_offline_provides:" not in text:
     errs.append("V2: 缺少 l0_offline_provides 键")
 entries = section_items(text, "l0_offline_provides")
@@ -119,6 +135,8 @@ if len(entries) < 1:
     errs.append("V2: l0_offline_provides 为空 —— L0 离线白名单不得为空")
 
 # V3 每条目三个布尔（W1/W2/W3）
+
+mark("V3")
 for key in ("w1_no_identity_in_output", "w2_no_biometric_input", "w3_no_persistent_write"):
     missing = [i for i, it in enumerate(entries) if item_scalar(it, key) is None]
     if missing:
@@ -130,6 +148,8 @@ for key in ("w1_no_identity_in_output", "w2_no_biometric_input", "w3_no_persiste
             errs.append(f"V3: {key} 取值非法 {v!r}（只允许 true/false）")
 
 # V4 白名单内 tier 只能是 L0
+
+mark("V4")
 for it in entries:
     t = item_scalar(it, "tier")
     if t is None:
@@ -138,6 +158,8 @@ for it in entries:
         errs.append(f"V4: 白名单内 tier={t}，只允许 L0（L1 走 l1_offline_behavior）")
 
 # V5 R15-C1：L1 断网默认必须是 degrade_to_global_default
+
+mark("V5")
 default_outcome = nested_scalar(text, "l1_offline_behavior", "default_offline_outcome")
 if default_outcome != "degrade_to_global_default":
     errs.append(f"V5: default_offline_outcome={default_outcome!r}，"
@@ -153,6 +175,8 @@ for key in ("must_return_valid_result", "must_declare_degraded_behavior_id",
         errs.append(f"V5: {key}={v!r} 必须为 true（ADR-015 §4 / module-grading §4）")
 
 # V6 pending 只允许 L2 / L2+
+
+mark("V6")
 allowed = nested_scalar(text, "l1_offline_behavior", "pending_allowed_for_tiers")
 if allowed is not None:
     parts = [p.strip() for p in allowed.strip("[]").split(",") if p.strip()]
@@ -161,6 +185,8 @@ if allowed is not None:
                     f"只允许 L2 / L2+（ADR-015 §1）")
 
 # V7 ADR-015 §4 五项禁止
+
+mark("V7")
 for key in ("local_identity_decision", "identity_decision_cache",
             "offline_mode_switch", "modal_link_degraded_notice",
             "unbounded_sample_buffer"):
@@ -173,6 +199,8 @@ if degraded_surface not in ("INLINE_STATUS", "CHIP", "BANNER"):
                 f"只允许三种非模态表面（ADR-009 F-16）")
 
 # V8 采样上限不得超过契约的 3
+
+mark("V8")
 ceil = nested_scalar(text, "sampling_bounds", "max_samples_per_minute_ceiling")
 if ceil != "3":
     errs.append(f"V8: max_samples_per_minute_ceiling={ceil!r}，"
@@ -183,6 +211,8 @@ if nested_scalar(text, "sampling_bounds", "on_recovery") != "discard_first":
     errs.append("V8: on_recovery 必须为 discard_first（丢弃优于缓存，ADR-002）")
 
 # V9 恢复不得要求用户操作
+
+mark("V9")
 if nested_scalar(text, "recovery", "user_action_required") != "false":
     errs.append("V9: user_action_required 必须为 false（ADR-009 §9.2 不得打扰用户）")
 if nested_scalar(text, "recovery",
@@ -192,8 +222,10 @@ if nested_scalar(text, "recovery",
 if errs:
     for e in errs:
         print("FAIL", e)
+    emit(len(errs))
     sys.exit(1)
 
+emit(0)
 print(f"PASS: L0 离线白名单校验通过"
       f"（{len(entries)} 条白名单条目，W1-W3 全显式，R15-C1 已落）")
 PYEOF

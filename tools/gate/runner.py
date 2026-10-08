@@ -407,6 +407,24 @@ def chk_toolchain_version(rule: dict, res: Result) -> None:
             "" if ok else f"实际 {actual!r} 期望前缀 {want!r}（冻结工具链版本不符）")
 
 
+RESULT_PREFIX = "GATE_CHECK_RESULT"
+
+
+def _parse_check_result(text: str) -> dict | None:
+    """取最后一条 GATE_CHECK_RESULT 行并解析为 dict；缺失或非法返回 None。"""
+    last = None
+    for line in text.splitlines():
+        if line.startswith(RESULT_PREFIX):
+            last = line[len(RESULT_PREFIX):].strip()
+    if last is None:
+        return None
+    try:
+        obj = json.loads(last)
+    except Exception:  # noqa: BLE001
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
 def chk_run_script(rule: dict, res: Result) -> None:
     script = ROOT / rule["script"]
     if not script.exists():
@@ -418,8 +436,45 @@ def chk_run_script(rule: dict, res: Result) -> None:
         env.update({str(k): str(v) for k, v in extra.items()})
     r = subprocess.run(["bash", str(script)], cwd=str(ROOT), capture_output=True,
                        text=True, timeout=rule.get("timeout", 300), env=env)
+    text = (r.stdout or "") + (r.stderr or "")
+    tail = text.strip().splitlines()
+
+    # R-37：脚本「掏空」检测。仅当规则声明了 expect_assertions 时启用。
+    #
+    # 语义：
+    #   退出码 0  -> assertions 必须**恰好等于** expect_assertions
+    #   退出码 !=0 -> 只要求已失败；后续检查可能被 fail-fast 跳过，
+    #                assertions 允许是子集（否则一次早期失败会连带误报）
+    expect = rule.get("expect_assertions")
+    if isinstance(expect, list) and expect and r.returncode == 0:
+        got = _parse_check_result(text)
+        if got is None:
+            res.add(rule["id"], "FAIL",
+                    f"{rule['script']} 未输出 {RESULT_PREFIX} 结构化结果"
+                    f"（检查可能被掏空 / 未插桩）")
+            return
+        actual = got.get("assertions")
+        if not isinstance(actual, list):
+            res.add(rule["id"], "FAIL",
+                    f"{rule['script']} 结构化结果的 assertions 字段不是数组")
+            return
+        missing = sorted(set(expect) - set(actual))
+        extra_ids = sorted(set(actual) - set(expect))
+        if missing or extra_ids:
+            detail = []
+            if missing:
+                detail.append(f"缺失(被掏空?) {missing}")
+            if extra_ids:
+                detail.append(f"多余 {extra_ids}")
+            res.add(rule["id"], "FAIL",
+                    f"{rule['script']} 断言集合与冻结期望不符: " + "; ".join(detail))
+            return
+        if int(got.get("failed", 0)) != 0:
+            res.add(rule["id"], "FAIL",
+                    f"{rule['script']} 退出码 0 但结构化结果 failed={got.get('failed')}")
+            return
+
     ok = r.returncode == 0
-    tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
     res.add(rule["id"], "PASS" if ok else "FAIL",
             "" if ok else f"exit={r.returncode} " + " | ".join(tail[-4:]))
 
