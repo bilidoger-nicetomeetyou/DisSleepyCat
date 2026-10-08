@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DECISION-006（D-01）：API 30 及以下的备份规则。
+
+  为什么需要这个文件：`android:dataExtractionRules` 仅 API 31+ 生效。
+  API ≤30 走 `android:fullBackupContent`。
+  **只写前者会留下 API ≤30 的敞口** —— 而契约假设 minSdk ≥ 9（ADR-008）。
+
+  语义与 data_extraction_rules.xml 一致：全部排除。
+-->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+    <exclude domain="file" path="." />
+</full-backup-content>

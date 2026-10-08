@@ -1,0 +1,211 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A7 identification.proto — 识别、候选集、对话触发
+//
+// 依据: ADR-002 (管道 L2) / ADR-006 (账户唯一) / ADR-007 (对话交叉验证)
+//
+// 冻结要点:
+//   I1  account_id 只在 status == ID_MATCH 或 ID_VERIFIED 时下发。
+//       其他状态 MUST NOT 携带任何账户标识。候选集只含不透明 handle。
+//       该契约因此不能被用作账户枚举 oracle。
+//   I2  分数、阈值、模型全在服务端。客户端永不收到嵌入向量、模板或原始帧。
+//   I3  不确定是显式一等结果。AMBIGUOUS / VERIFICATION_REQUIRED MUST
+//       触发 dialog.proto。静默取 top-1 是门禁违规。
+//   I4  候选集是一等 message (CR-001 新增)，带 k-匿名下限：
+//       候选数低于 k_anonymity_floor 时不返回差分信息，防止通过
+//       "有没有第二候选"反推账户存在性。
+//   I5  对话触发由服务端自动产生 (CR-001 新增)，客户端不可自行发起，
+//       也无法关闭（只能中止）。DialogTrigger 不含模态或打断语义。
+
+syntax = "proto3";
+
+package dsf.identification.v1;
+
+import "framework/v1/framework.proto";
+import "capture/v1/capture.proto";
+import "dialog/v1/dialog.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.identification.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/identification/v1;identificationv1";
+
+enum IdentificationStatus {
+  ID_UNKNOWN = 0;
+  // 差值高于冻结阈值。可安全执行。
+  ID_MATCH = 1;
+  // 多个候选落入冻结 margin 带。
+  ID_AMBIGUOUS = 2;
+  // 无候选高于绝对阈值。
+  ID_NO_MATCH = 3;
+  // MUST 转 dialog.proto (I3)。
+  ID_VERIFICATION_REQUIRED = 4;
+  // 呈现攻击检测失败。NOT 进入对话消歧 (ADR-007 §7.1)。
+  ID_LIVENESS_FAILED = 5;
+  // 匹配模板密封在其它节点。需见证方参与。非用户可见失败。
+  ID_SEALED_ELSEWHERE = 6;
+  // 本地副本落后。良性，非模态。
+  ID_RECONCILING = 7;
+  // 对话已解决并确认。
+  ID_VERIFIED = 8;
+  reserved 100 to 199;
+  // 永久保留: ID_TOP1_FALLBACK —— "不确定就取 top-1"必须不可表达
+}
+
+message ScorePolicy {
+  // 按 framework build 冻结。
+  float match_threshold = 1;
+  // top1 - top2 必须超过此值才是 ID_MATCH。
+  float margin_threshold = 2;
+  // 低于 match_threshold 但高于此值 -> AMBIGUOUS。
+  float no_match_threshold = 3;
+  // margin 带内候选占比超过此值即触发对话。
+  float dialog_trigger_ratio = 4;
+  // I4: 低于此候选数不返回差分信息。
+  uint32 k_anonymity_floor = 5;
+  // 触发活体复核的呈现攻击置信度阈值。
+  float liveness_recheck_threshold = 6;
+  uint64 policy_version = 7;
+  bytes policy_signature = 8;
+  reserved 9 to 28;
+}
+
+message GetScorePolicyRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string pipeline_stage = 2;
+  reserved 3 to 22;
+}
+
+message GetScorePolicyResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ScorePolicy policy = 2;
+  reserved 3 to 22;
+}
+
+// ---------------------------------------------------------------------------
+// 候选集 (CR-001 新增, I4)
+// ---------------------------------------------------------------------------
+
+// 不透明句柄。候选序号在本 trace 内稳定，绝非账户标识。
+message CandidateHandle {
+  uint32 candidate_index = 1;
+  float score = 2;
+  string modality = 3;
+  reserved 4 to 23;
+}
+
+message CandidateSet {
+  repeated CandidateHandle candidates = 1;
+  // 候选集摘要，供 dialog 挑战绑定。
+  bytes candidate_set_digest = 2;
+  int64 generated_at_unix_ms = 3;
+  // I4: 实际返回的候选数。若 < k_anonymity_floor，则差分信息被抑制。
+  uint32 returned_count = 4;
+  // true => 因 k-匿名下限抑制了 top1/top2 差分。
+  bool differential_suppressed = 5;
+  reserved 6 to 25;
+}
+
+message LivenessHint {
+  // 仅客户端粗提示，服务端永不信任。
+  bool face_in_camera = 1;
+  bool ir_consistent = 2;
+  bool depth_available = 3;
+  reserved 4 to 23;
+}
+
+message IdentifyRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string pipeline_stage = 2;
+  // 已由 capture 会话密钥加密的帧。
+  repeated dsf.capture.v1.CaptureFrame frames = 3;
+  LivenessHint liveness_hint = 4;
+  reserved 5 to 24;
+}
+
+message IdentificationResult {
+  IdentificationStatus status = 1;
+  // I1: 仅 MATCH / VERIFIED 时出现。
+  string account_id = 2;
+  // I1/I4: 只含不透明句柄与分数。
+  CandidateSet candidate_set = 3;
+  // 差分信息在 k-匿名抑制下为 0。
+  float top1_score = 4;
+  float top2_score = 5;
+  float margin = 6;
+  // 框架希望的下一步，例如 "dialog:FACTOR_VOICEPRINT"。
+  string next_action = 7;
+  // true => 客户端保持原样静默继续。
+  bool non_disruptive = 8;
+  int64 decided_at_unix_ms = 9;
+  bytes result_signature = 10;
+  // I5: 对话触发，服务端自动产生。
+  DialogTrigger dialog_trigger = 11;
+  reserved 12 to 31;
+}
+
+// ---------------------------------------------------------------------------
+// 对话触发 (CR-001 新增, I5)
+// ---------------------------------------------------------------------------
+
+enum TriggerReason {
+  TRIGGER_UNKNOWN = 0;
+  TRIGGER_MARGIN_TOO_SMALL = 1;
+  TRIGGER_MULTIPLE_CANDIDATES_IN_BAND = 2;
+  TRIGGER_CROSS_FACTOR_REQUIRED = 3;
+  reserved 100 to 199;
+}
+
+message DialogTrigger {
+  string trigger_id = 1;
+  TriggerReason reason = 2;
+  // 绑定本次候选集；挑战 nonce 与之绑定 (ADR-007 D2)。
+  bytes candidate_set_digest = 3;
+  repeated uint32 target_candidate_indexes = 4;
+  // 服务端建议的首选因子（客户端不可更改，仅可展示）。
+  dsf.dialog.v1.Factor preferred_factor = 5;
+  int64 triggered_at_unix_ms = 6;
+  // FROZEN 恒 true: 触发本身绝不打断用户。
+  bool non_disruptive = 7;
+  // FROZEN 恒 false: 触发不要求任何模态确认。
+  bool requires_modal_ack = 8;
+  reserved 9 to 28;
+}
+
+message TriggerDialogRequest {
+  // 客户端可请求服务端确认触发已被接收，但不得决定是否触发。
+  dsf.framework.v1.Meta meta = 1;
+  string trigger_id = 2;
+  reserved 3 to 22;
+}
+
+message TriggerDialogResponse {
+  dsf.framework.v1.Meta meta = 1;
+  string dialog_session_id = 2;
+  // true => 触发被丢弃（如用户已离开）。
+  bool suppressed = 3;
+  reserved 4 to 23;
+}
+
+message IdentifyStreamRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string pipeline_stage = 2;
+  repeated dsf.capture.v1.CaptureFrame frames = 3;
+  reserved 4 to 23;
+}
+
+message IdentifyStreamResponse {
+  dsf.framework.v1.Meta meta = 1;
+  // 仅在状态变化或心跳间隔产出，不逐帧产出。
+  IdentificationResult result = 2;
+  reserved 3 to 22;
+}
+
+service IdentificationService {
+  rpc GetScorePolicy(GetScorePolicyRequest) returns (GetScorePolicyResponse);
+  rpc Identify(IdentifyRequest) returns (IdentificationResult);
+  // 连续被动识别。契约上静默。
+  rpc WatchIdentification(stream IdentifyStreamRequest) returns (stream IdentifyStreamResponse);
+  // 对话触发确认 (I5)
+  rpc TriggerDialog(TriggerDialogRequest) returns (TriggerDialogResponse);
+  // 缺席即契约: 无 Top1Fallback / 无 SetThreshold (阈值服务端权威)
+  //   无 RequestVerification (验证只能由不确定自动触发)
+}

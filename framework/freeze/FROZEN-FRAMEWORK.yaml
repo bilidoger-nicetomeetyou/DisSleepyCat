@@ -1,0 +1,189 @@
+# PROJECT-000 / 固定框架冻结清单（机器可读）
+# 依据 framework/docs/PROJECT-000/01-framework-boundary.md
+#
+# 语义:
+#   frozen     -> 语义不可变；变更需 FROZEN-CHANGE + 双签 + 刷新 freeze.lock
+#   extensible -> 受约束扩展；须声明/签名/过门禁
+#   adaptive   -> 策略可调；变更需 POLICY 记录（不影响存量）
+
+version: 1
+frozen_by: PROJECT-000
+reviewed_by: [ARCH, SEC, NET]
+
+# ---------------------------------------------------------------------------
+# 不可变轴
+# ---------------------------------------------------------------------------
+frozen_axes:
+  # --- CR-007 补录（G-05）：CR-004/ADR-018 已确立但未入本清单的轴 ---
+  contract_source_location:      # F-21
+    contract_source: proto/**           # 契约源只在此处
+    toolchain_and_rules: tools/contract/**   # 仅工具链 / 规则 / fixture，不放契约源
+    buf_module_root: proto               # buf.yaml modules[0].path
+    reason: >
+      契约源位置本身已是冻结面（freeze.lock 14 条哈希 + 20+ 处文档引用）。
+      迁移它必须走 FROZEN-CHANGE，不能以"整理目录"名义绕过。
+    enforced_by: [G11-070, G11-071, G11-072, G11-073]
+
+  device_identity:               # F-01
+    trust_anchor: tee_or_strongbox
+    private_key_export: forbidden
+    node_id_derivation: from_identity_key
+    forbidden_identifiers: [mac_address, android_id, device_serial]
+    algorithm_set: [ES256, Ed25519]
+  trust_chain:                   # F-02
+    attestation_format: key-attestation-v1
+    channel_binding: sha256(client_nonce||server_nonce||tls_exporter)
+    attestation_cacheable: true
+  anti_replay:                   # F-03
+    timestamp_window_ms: 60000
+    nonce_min_bytes: 16
+    counter: strictly_increasing
+    server_state: [counter_high_water, nonce_sliding_window]
+  template_encryption:           # F-19
+    envelope: two_level_dek_kek
+    kek_binding: tee
+    seal_algorithms: [AES-256-GCM, XChaCha20-Poly1305]
+    digest_algorithms: [BLAKE3, SHA-256]
+    unseal_returns_plaintext: false
+  account_identity:              # F-04
+    derivation: "base64url(HMAC-SHA256(K_framework, canonical_template_digest))[0:16]"
+    canonicalization: deterministic-v1
+    k_framework: frozen_framework_salt   # 不入产物、不下发
+  account_irreversibility:       # F-05, F-06
+    delete_rpc: absent
+    revoke_rpc: absent
+    unlink_rpc: absent
+    reset_rpc: absent
+    register_rpc: absent            # 仅框架内部派生
+    write_semantics: idempotent_upsert_by_account_id
+    reserved_enum_range: [100, 199]
+  hardware_binding:              # F-07
+    account_fields_with_hardware: none
+    node_id_scope: audit_only
+  pipeline:                      # F-08, F-09
+    order: [capture, transport, inference, template, account]
+    skippable_stages: none
+    trace_propagation: required
+    plaintext_frame_at_rest: forbidden
+    plaintext_frame_on_wire: forbidden
+  network:                       # F-10, F-11
+    backend: easytier
+    ipv4_pool: 10.144.144.0/24
+    mtls_required: true
+    tunnel_encryption_required: true
+    exit_node: forbidden
+    subnet_proxy: forbidden
+    secret_mode: per-deployment
+    secret_min_entropy_bytes: 32
+    secret_default_allowed: false
+    authoritative_params: network/easytier/easytier.frozen.params.yaml
+  module_grading:                # F-12
+    scale: [REQ_NONE, REQ_DEGRADED_ALLOWED, REQ_ACCOUNT_READY, REQ_REALTIME_VERIFICATION]
+    account_is_precondition: false
+    blocked_outcome: absent
+  module_interfaces:             # F-13, F-14
+    manifest_required: true
+    signature_required: true
+    signature_verify: [register_time, load_time]
+    api_window_enforced: true
+    module_id_reusable: false
+    backwards_compat: additive_only_within_major
+    parallel_migration_required: true
+  non_modal:                     # F-16
+    allowed_surfaces: [chip, banner, inline_status]
+    forbidden_apis: [AlertDialog, Dialog, startActivity_preempt, SYSTEM_ALERT_WINDOW,
+                      setUrgentNotification, heads_up_notification, vibrator_alert]
+    exempt_surface: system_permission_dialog_first_launch_only
+  account_not_precondition:      # F-17
+    evaluate_requirement_can_block: false
+    downgrade_silent: true
+    client_state_write_rpc: absent
+  consent:                       # F-18
+    first_launch_notice: server_signed_frozen_text
+    notice_contains_irrevocability: true
+    reprompt_rpc: absent
+    consent_dialog_rpc: absent
+  dialog_verification:           # F-15
+    factors: [FACTOR_FACE, FACTOR_VOICEPRINT, FACTOR_KNOWLEDGE, FACTOR_BEHAVIOR, FACTOR_LIVENESS]
+    max_rounds: 3
+    factors_per_round: 1
+    challenge_binding: [session_id, round, candidate_set]
+    show_dialog_rpc: absent
+    top1_fallback_rpc: absent
+  storage_semantics:             # F-19
+    mode: append_only
+    witness_threshold: 2
+    consistency_proof: merkle
+    conflict_resolution: first_witness_wins
+    forbidden_ops: [update, delete, truncate, tombstone, compact]
+
+# 缺席即契约（Negative Contract）：存在即冻结破坏
+negative_contract:
+  account_v1:        [CreateAccount, DeleteAccount, RevokeAccount, UnlinkAccount, ResetAccount]
+  storage_v1:        [Update, Delete, Truncate, Tombstone, Compact]
+  auto_register_v1:  [Register, Commit, Promote]
+  dialog_v1:         [ShowDialog, PromptUser, RequireModal]
+  account_state_v1:  [SetState, ForceState]
+  identification_v1: [Top1Fallback]
+  onboarding_v1:     [RePromptPermission, ShowConsentDialog]
+  passive_v1:        [Notify, Interrupt, Lock]
+
+# ---------------------------------------------------------------------------
+# 可扩展轴
+# ---------------------------------------------------------------------------
+extensible_axes:
+  business_modules:      # E-01
+    add_remove: true
+    requires: [signed_manifest, api_in_window, account_req_declared]
+  capabilities:          # E-02
+    add_remove: true
+    ownership: unique_witness_arbitered
+    lww_allowed: false
+  storage_backend:       # E-03
+    replaceable: true
+    semantics_frozen: true
+  inference_policy:      # E-04
+    replaceable: true
+    must_stay_within: [frozen_algorithms, frozen_threshold_semantics]
+  ui_surfaces:           # E-05
+    add: true
+    must_be_non_modal: true
+  localization:          # E-06, E-07
+    add_locale: true
+    texts: frozen_string_table
+    onboarding_text: server_signed
+
+# ---------------------------------------------------------------------------
+# 自适应轴（策略可调，不改冻结语义）
+# ---------------------------------------------------------------------------
+adaptive_axes:
+  score_thresholds:     # 留 ADR-011
+    change_requires_policy_record: true
+    affects_existing_accounts: false
+  registration_quality_thresholds:
+    change_requires_policy_record: true
+    direction: may_relax_for_new_links_only
+    affects_existing_accounts: false
+  capture_policy:
+    server_authoritative: true
+  passive_sampling_budget:
+    server_sets_max: true
+    client_may_only_reduce: true
+
+# ---------------------------------------------------------------------------
+# 门禁
+# ---------------------------------------------------------------------------
+gates:
+  GATE-01: [trust_algorithms, replay_window, sealed_blob]
+  GATE-02: [no_delete_path, account_id, no_hardware_binding, witness_threshold]
+  GATE-03: [network_params]
+  GATE-04: [no_default_secret]
+  GATE-05: [frontend_allowlist]
+  GATE-06: [pipeline_order, trace]
+  GATE-07: [non_modal, no_blocked_outcome, no_identity_in_enumeration, no_reprompt]
+  GATE-08: [capability_ownership, no_role_bias]
+  GATE-09: [module_signature, module_api_window, no_classpath_discovery]
+  GATE-10: [account_req_mapping]
+  GATE-11: [contract_compat]
+  GATE-12: [freeze_lock]
+gate_waivers_allowed: false

@@ -1,0 +1,443 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A1 framework.proto — 前后端接口、会话、错误码
+//
+// 依据: ADR-001 (薄前端) / ADR-003 (对等节点) / ADR-005 (信任链) / ADR-010 (接口冻结)
+// 基线: PROJECT-000 草案 -> 本文件为 CR-001 修订后的冻结版本 (见 framework/freeze/CHANGELOG-frozen.md)
+//
+// 契约规则 (binding, 由 tools/contract/rules/contract-rules.yaml 机械校验):
+//   R1  删除的字段号必须写入 reserved，永不复用、永不重编号
+//   R2  仅允许加性变更: 新增字段 / 新增 rpc / 新增 enum 值 -> api.minor +1
+//   R3  破坏性变更 -> 新建 dsf.<domain>.v2 并行包，旧包只读不保留删除窗口
+//   R4  服务端永不信任客户端上报的结果字段 (上报 = Report* / Submit*，非 Assert*)
+//   R5  签名相关一律使用确定性序列化 deterministic-v1:
+//       字段号升序、固定宽度整数、UTF-8、不省略默认值、无 map 顺序依赖
+//   R6  枚举不得承载"权限/身份"语义; 权限判定只能由服务端 Evaluate* 产生
+//   R7  每个 service 必须有对应"缺席即契约"清单 (negative_contract.yaml)
+//   R8  每个 message 的字段号空间必须留有 reserved 尾段，供未来加性演进
+//
+// 本文件是主契约 (base import)。proto/ 下全部契约均 import 本文件。
+
+syntax = "proto3";
+
+package dsf.framework.v1;
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.framework.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/framework/v1;frameworkv1";
+
+// ===========================================================================
+// 1. 冻结错误码目录
+// ===========================================================================
+
+// FROZEN CATALOG (CR-001 新增，替代 CR-000 的 string code)。
+// 理由: 错误码是契约面的一部分，字符串无法被门禁机械校验，
+//       且容易被客户端用作字符串比较做控制流。
+// 规则: 值永不复用; 删除的码必须写入下方 reserved; 新增码追加到末尾并 minor+1。
+enum ErrorCode {
+  ERR_UNKNOWN = 0;
+
+  // --- 元数据 / 防重放 (ADR-005 F-03) ---
+  ERR_META_INVALID = 1;              // Meta 必填字段缺失
+  ERR_REPLAY_DETECTED = 2;           // nonce 重用
+  ERR_COUNTER_REGRESSION = 3;        // 设备单调计数器回退
+  ERR_TIMESTAMP_OUT_OF_WINDOW = 4;   // 超出 ts ±60000ms
+  ERR_CHANNEL_BINDING_MISMATCH = 5;  // 通道绑定与握手不符，防通道重放
+
+  // --- 身份 / 信任链 ---
+  ERR_ATTESTATION_REJECTED = 10;     // attestation 链校验失败
+  ERR_ATTESTATION_REQUIRED = 11;     // 需要刷新 attestation
+  ERR_SUBJECT_NOT_TRUSTED = 12;      // 节点不在信任集合内
+  ERR_CREDENTIAL_ROTATION_REJECTED = 13;
+  ERR_TEE_UNAVAILABLE = 14;          // 无 TEE/StrongBox，需显式降级标记
+
+  // --- 版本协商 (ADR-010 F-13) ---
+  ERR_API_VERSION_UNSUPPORTED = 20;  // major 不在窗口
+  ERR_API_VERSION_TOO_OLD = 21;      // 低于 min_supported
+  ERR_CONTRACT_COMPILATION_MISMATCH = 22;
+
+  // --- 管道 (ADR-002) ---
+  ERR_PIPELINE_STAGE_SKIPPED = 30;   // 试图跨级调用
+  ERR_PIPELINE_TRACE_BROKEN = 31;    // trace_id 缺失或不连续
+  ERR_CAPTURE_SESSION_INVALID = 32;
+  ERR_FRAME_SEQUENCE_GAP = 33;       // 不连续帧，整段丢弃
+  ERR_INFERENCE_UNAVAILABLE = 34;
+
+  // --- 注册 / 账户 (ADR-006 / ADR-008) ---
+  ERR_QUALITY_BAR_NOT_MET = 40;      // 质量不足，不链接
+  ERR_SHARD_SET_INCOMPLETE = 41;     // 分片集合不完整
+  ERR_UNIQUENESS_UNRESOLVED = 42;    // 唯一性未决，需见证仲裁
+  ERR_ACCOUNT_ABSENT = 43;           // 无账户 (良性，非阻断)
+  ERR_ACCOUNT_NOT_READY = 44;        // 未就绪 (良性，非阻断)
+  ERR_ACCOUNT_RECONCILING = 45;      // 副本落后 (良性，非阻断)
+  ERR_DERIVATION_MISMATCH = 46;      // account_id 派生与冻结函数不符 (R-10 红线)
+  ERR_WRITE_AUTHORIZATION_MISSING = 47;
+  ERR_WITNESS_THRESHOLD_UNMET = 48;  // settled 需要 >= 2 见证
+
+  // --- 存储 (ADR-006 F-19) ---
+  ERR_STORAGE_APPEND_ONLY_VIOLATION = 50;  // 试图 update/delete/truncate/tombstone
+  ERR_STORAGE_SEAL_FAILED = 51;
+  ERR_STORAGE_SHARD_RECONSTRUCT_DENIED = 52;
+  ERR_STORAGE_ANTI_ENTROPY_MISMATCH = 53;
+
+  // --- 识别 / 对话 (ADR-007) ---
+  ERR_LIVENESS_FAILED = 60;
+  ERR_DIALOG_ROUND_EXHAUSTED = 61;   // 良性：按降级处理
+  ERR_DIALOG_ABORTED = 62;           // 良性：用户静默中止
+  ERR_DIALOG_CHALLENGE_REPLAYED = 63;
+  ERR_DIALOG_KNOWLEDGE_FACTOR_WEAK = 64;  // 知识因子熵低于冻结下限
+
+  // --- 模块 (ADR-010) ---
+  ERR_MODULE_SIGNATURE_INVALID = 70;
+  ERR_MODULE_API_WINDOW = 71;
+  ERR_MODULE_ID_REUSED = 72;
+  ERR_MODULE_NOT_REGISTERED = 73;
+  ERR_MODULE_PREREQUISITE_MISSING = 74;
+
+  // --- 能力 (ADR-003) ---
+  ERR_CAPABILITY_CONFLICT = 80;
+  ERR_CAPABILITY_UNVERIFIED = 81;
+  ERR_CAPABILITY_LEASE_EXPIRED = 82;
+
+  // --- 网络 (ADR-004 F-10) ---
+  ERR_NETWORK_SECRET_DEFAULT_REJECTED = 90;  // 检测到默认/弱 network-secret
+  ERR_NETWORK_EXIT_NODE_FORBIDDEN = 91;
+  ERR_NETWORK_RELAY_OUT_OF_CIDR = 92;        // relay 端点不在 10.144.144.0/24
+  ERR_NETWORK_MTLS_REQUIRED = 93;
+  ERR_NETWORK_PEER_UNREACHABLE = 94;
+
+  // --- 门禁 / 模式 ---
+  ERR_NON_MODAL_ONLY = 100;          // 试图使用模态表面 (ADR-009 F-16)
+  ERR_INTERRUPTION_FORBIDDEN = 101;  // 试图打断用户
+  ERR_CLIENT_ASSERTION_FORBIDDEN = 102;  // 客户端试图断言服务端状态
+  ERR_GATE_VIOLATION = 103;
+
+  // --- 通用 ---
+  ERR_RATELIMITED = 110;
+  ERR_CLOCK_SKEW = 111;
+  ERR_INTERNAL = 112;
+
+  // 永久保留段。删除的错误码必须落在此区间，不得复用数值 (R1)。
+  reserved 1000 to 1999;
+}
+
+// ===========================================================================
+// 2. 共享原语
+// ===========================================================================
+
+message ApiVersion {
+  // FROZEN: major 变更只允许通过新包 (R3)。
+  uint32 major = 1;
+  // FROZEN: 加性演进面 (R2)。
+  uint32 minor = 2;
+  reserved 3 to 22;
+}
+
+message NodeRef {
+  // 由 TEE/StrongBox 身份密钥派生 (ADR-005 F-01)。
+  // NEVER: MAC address / Android ID / device serial。
+  string node_id = 1;
+  // MUST 落在冻结网段 10.144.144.0/24 (ADR-004 F-10)。
+  string virtual_ipv4 = 2;
+  reserved 3 to 22;
+}
+
+message Meta {
+  // uuidv7。同一次逻辑请求的重试保持不变，由 attempt 区分。
+  string request_id = 1;
+  NodeRef origin = 2;
+  // 重放窗口 FROZEN = ±60000 ms。客户端超差必须自限速，不得调大服务端窗口。
+  int64 ts_unix_ms = 3;
+  // >= 16 字节，(request_id, attempt) 下唯一。
+  bytes nonce = 4;
+  ApiVersion api_version = 5;
+  string framework_version = 6;
+  // ADR-002 五级管道全程贯通；缺失即 ERR_PIPELINE_TRACE_BROKEN。
+  string trace_id = 7;
+  uint32 attempt = 8;
+  reserved 9 to 28;
+}
+
+message Error {
+  // FROZEN CATALOG。控制流必须 key 在枚举上，不得解析 message (R6)。
+  dsf.framework.v1.ErrorCode code = 1;
+  // 仅供日志与展示，不得用于任何判定。
+  string message = 2;
+  // 良性结果 (账户未就绪/未决/中止) 也返回错误码，但 retryable=true
+  // 且客户端 MUST NOT 呈现为失败 (ADR-009)。
+  bool retryable = 3;
+  string trace_id = 4;
+  reserved 5 to 24;
+}
+
+message CryptoProof {
+  string key_id = 1;  // TEE-backed 句柄
+  // FROZEN 值集合: "ES256" | "Ed25519"
+  string alg = 2;
+  bytes signature = 3;  // over deterministic-v1 canonical bytes (R5)
+  bytes signing_input_digest = 4;  // sha256 of canonical encoding
+  uint64 counter = 5;  // 严格递增, 防重放
+  reserved 6 to 25;
+}
+
+message SignedBytes {
+  bytes payload = 1;
+  CryptoProof proof = 2;
+  string canonicalization = 3;  // MUST be "deterministic-v1" (R5)
+  reserved 4 to 23;
+}
+
+// ===========================================================================
+// 3. 前端能力面 (ADR-001 F-01/F-09, 约束 1)
+// ===========================================================================
+
+// FROZEN: 前端只允许声明这五类能力 (A1 前后端接口)。
+// 每增加一类都是 ADR-001 的冻结面变更，需 FROZEN-CHANGE + ARCH/SEC 双签。
+enum FrontendCapabilityKind {
+  FRONTEND_CAP_UNKNOWN = 0;
+  FRONTEND_CAP_DISPLAY = 1;            // 显示非模态表面
+  FRONTEND_CAP_INTERACTION = 2;        // 手势 -> 契约调用
+  FRONTEND_CAP_CAPTURE = 3;            // 摄像头/麦克风/IMU 读取 + 帧加密
+  FRONTEND_CAP_PERMISSION = 4;         // 一次性申请与结果上报
+  FRONTEND_CAP_FOREGROUND_SERVICE = 5; // 生命周期 + 非模态状态指示
+  reserved 100 to 199;                 // 任何"生物决策"类能力永久保留
+}
+
+// 传输辅助能力。不属于业务能力，但前端必需。
+enum FrontendTransportCapability {
+  FRONTEND_TRANSPORT_UNKNOWN = 0;
+  FRONTEND_TRANSPORT_CONTRACT_CODEC = 1;  // 契约编解码
+  FRONTEND_TRANSPORT_MTLS = 2;            // mTLS 通道
+  FRONTEND_TRANSPORT_SEALED_BLOB_PASSTHROUGH = 3;  // 密封件不透明搬运
+  reserved 100 to 199;
+}
+
+// 前端在握手时申报的能力清单。服务端据此决定该节点可被请求什么。
+message FrontendSurfaceDeclaration {
+  repeated FrontendCapabilityKind capabilities = 1;
+  repeated FrontendTransportCapability transport = 2;
+  // MUST be true: 前端不得持有生物推理依赖 (ADR-001)。
+  bool no_local_inference = 3;
+  // MUST be true: 采集帧无明文落盘路径 (F-09)。
+  bool no_plaintext_frame_persistence = 4;
+  reserved 5 to 24;
+}
+
+// ===========================================================================
+// 4. 会话 (ADR-003 对等 / ADR-005 通道绑定)
+// ===========================================================================
+
+enum SessionState {
+  SESSION_UNKNOWN = 0;
+  SESSION_NEGOTIATING = 1;
+  SESSION_ACTIVE = 2;
+  // 网络劣化但仍可用：管道进入降级，不产生用户可见错误。
+  SESSION_DEGRADED = 3;
+  SESSION_DRAINING = 4;
+  SESSION_CLOSED = 5;
+  reserved 100 to 199;
+}
+
+message SessionDescriptor {
+  string session_id = 1;
+  NodeRef peer = 2;
+  SessionState state = 3;
+  ApiVersion api_version = 4;
+  // sha256(client_nonce || server_nonce || tls_exporter)。每条通道唯一。
+  bytes channel_binding = 5;
+  int64 established_at_unix_ms = 6;
+  int64 expires_at_unix_ms = 7;
+  // 该通道上可用的 capability 快照 (ADR-003 能力驱动)。
+  repeated string available_capabilities = 8;
+  FrontendSurfaceDeclaration peer_surface = 9;
+  reserved 10 to 29;
+}
+
+message ComponentHealth {
+  string component_id = 1;
+  HealthState state = 2;
+  string note = 3;  // 仅信息性
+  reserved 4 to 23;
+}
+
+enum HealthState {
+  HEALTH_UNKNOWN = 0;
+  HEALTH_DEGRADED = 1;
+  HEALTH_OK = 2;
+}
+
+// ===========================================================================
+// 5. FrameworkService
+// ===========================================================================
+
+message HandshakeRequest {
+  Meta meta = 1;
+  ApiVersion client_api = 2;
+  string client_build = 3;
+  bytes client_nonce = 4;
+  FrontendSurfaceDeclaration surface = 5;
+  // attestation 首次出示 (CR-001: 从 PresentCredential 提前到握手)
+  bytes attestation_chain = 6;
+  CryptoProof proof = 7;
+  reserved 8 to 27;
+}
+
+message HandshakeResponse {
+  Meta meta = 1;
+  ApiVersion accepted_api = 2;
+  ApiVersion min_supported_api = 3;
+  bytes server_nonce = 4;
+  bytes channel_binding = 5;
+  NodeRef assigned_identity = 6;
+  // true => 服务端要求刷新 attestation 后才提供业务能力。
+  bool requires_reattest = 7;
+  SessionDescriptor session = 8;
+  // 服务端冻结的强制项回执，供前端自检。
+  repeated string enforced_rules = 9;
+  reserved 10 to 29;
+}
+
+message HealthRequest {
+  Meta meta = 1;
+  bool deep = 2;
+  reserved 3 to 22;
+}
+
+message HealthResponse {
+  Meta meta = 1;
+  HealthState state = 2;
+  repeated ComponentHealth components = 3;
+  int64 server_ts_unix_ms = 4;
+  reserved 5 to 24;
+}
+
+message SyncClockRequest {
+  Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message SyncClockResponse {
+  Meta meta = 1;
+  int64 server_ts_unix_ms = 2;
+  int64 max_allowed_skew_ms = 3;  // FROZEN = 60000
+  reserved 4 to 23;
+}
+
+message PresentCredentialRequest {
+  Meta meta = 1;
+  bytes attestation_chain = 2;
+  string attestation_format = 3;  // FROZEN "key-attestation-v1"
+  CryptoProof proof = 4;
+  bytes challenge_response = 5;
+  reserved 6 to 25;
+}
+
+message PresentCredentialResponse {
+  Meta meta = 1;
+  string key_id = 2;
+  int64 attestation_ttl_seconds = 3;
+  bool accepted = 4;
+  dsf.framework.v1.Error error = 5;
+  reserved 6 to 25;
+}
+
+message RotateCredentialRequest {
+  Meta meta = 1;
+  CryptoProof proof = 2;
+  string new_key_id = 3;
+  reserved 4 to 23;
+}
+
+message RotateCredentialResponse {
+  Meta meta = 1;
+  bool accepted = 2;
+  string new_key_id = 3;
+  dsf.framework.v1.Error error = 4;
+  reserved 5 to 24;
+}
+
+// ===========================================================================
+// 3b. 模块分级刻度 (CR-002 新增)
+// ===========================================================================
+
+// ADR-009 分级刻度 (F-12)。数值序 FROZEN，不得重排、不得新增语义模糊中间值。
+//
+// CR-002 设计决策: 该枚举定义在 framework.proto 而非 module.proto。
+//   原因 1: account_state.proto 需要 AccountReq，而 module.proto 需要
+//           account_state.proto 的 RequirementOutcome。若定义在 module.proto
+//           会形成导入环，proto 不允许。
+//   原因 2: 分级刻度是**框架级冻结轴** (F-12)，不属于任何单个模块。
+//           放在基础契约里，使任何模块都无法私自"拥有"或改写它。
+enum AccountReq {
+  // L0: 无账户即可用，永远可用。
+  REQ_NONE = 0;
+  // L1: 无账户降级可用。
+  REQ_DEGRADED_ALLOWED = 1;
+  // L2: 需要 ACCOUNT_READY (持久状态)。
+  REQ_ACCOUNT_READY = 2;
+  // L2+: 需要本次实时验证 (事件)。账户 READY 也不自动满足。
+  REQ_REALTIME_VERIFICATION = 3;
+  reserved 100 to 199;
+}
+
+// --- 会话管理 ---
+
+message OpenSessionRequest {
+  Meta meta = 1;
+  ApiVersion client_api = 2;
+  FrontendSurfaceDeclaration surface = 3;
+  reserved 4 to 23;
+}
+
+message CloseSessionRequest {
+  Meta meta = 1;
+  string session_id = 2;
+  string reason = 3;
+  reserved 4 to 23;
+}
+
+message CloseSessionResponse {
+  Meta meta = 1;
+  SessionState state = 2;
+  reserved 3 to 22;
+}
+
+message ListSessionsRequest {
+  Meta meta = 1;
+  SessionState filter_state = 2;
+  reserved 3 to 22;
+}
+
+message ListSessionsResponse {
+  Meta meta = 1;
+  repeated SessionDescriptor sessions = 2;
+  reserved 3 to 22;
+}
+
+// 增量会话状态推送。合并推送，非逐事件喷发。
+message WatchSessionsRequest {
+  Meta meta = 1;
+  uint32 coalesce_ms = 2;
+  reserved 3 to 22;
+}
+
+message WatchSessionsResponse {
+  Meta meta = 1;
+  repeated SessionDescriptor sessions = 2;
+  uint64 registry_version = 3;
+  reserved 4 to 23;
+}
+
+service FrameworkService {
+  // 每条 mTLS 通道强制首调 (ADR-004)。
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc SyncClock(SyncClockRequest) returns (SyncClockResponse);
+  rpc PresentCredential(PresentCredentialRequest) returns (PresentCredentialResponse);
+  rpc RotateCredential(RotateCredentialRequest) returns (RotateCredentialResponse);
+
+  // 会话 (CR-001 新增)
+  rpc OpenSession(OpenSessionRequest) returns (HandshakeResponse);
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse);
+}

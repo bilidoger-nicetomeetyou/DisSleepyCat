@@ -1,0 +1,114 @@
+gate: GATE-05
+title: 前端 allowlist — 薄前端边界
+
+# ADR-001 (F-01/F-09)。前端只做显示、交互、采集、权限、前台服务
+# （+ 契约编解码 / mTLS / 密封件搬运）。
+# 命中 denylist 即 fail，无豁免、无 warning 通道。
+
+rules:
+  # --- 端侧生物推理 ---
+  - id: G05-001
+    check: regex_absent
+    files: [app/androidApp/**, app/shared/**, app/webApp/**, core/**]
+    pattern: '(?i)\b(tflite|onnxruntime|tensorflow[-_]?lite|face[-_]?sdk|insightface|arcface|openface|vosk|speech[-_]?recognition|voice[-_]?print[-_]?lib)\b'
+    severity: block
+  - id: G05-002
+    check: regex_absent
+    files: [app/**, core/**]
+    pattern: '(?i)\b(cosine[-_]?similarity|euclidean[-_]?distance|l2[-_]?normalize|embedding[-_]?match|template[-_]?match(er|ing)?)\b'
+    severity: block
+  - id: G05-003
+    check: regex_absent
+    files: [app/**, core/**]
+    pattern: '(?i)\b(computeSimilarity|matchTemplate|verifyIdentity|identifyFace|enrollFace)\b'
+    severity: block
+  - id: G05-004
+    check: regex_absent
+    files: [app/**, core/**]
+    pattern: '(?i)\b(kotlinx[-_]coroutines.*(inference|embed)|ModelInterpreter|TFLiteInterpreter)\b'
+    severity: block
+
+  # --- 采集帧落盘 ---
+  - id: G05-010
+    check: regex_absent
+    files: [app/androidApp/**]
+    pattern: '(?i)(MediaStore|FileOutputStream|ContentResolver\.insert).{0,80}(capture|frame|image|video|audio|pcm|yuv|nv21|jpeg|mp4|wav)'
+    severity: block
+  - id: G05-011
+    check: regex_absent
+    files: [app/androidApp/**]
+    pattern: '(?i)(capture|frame|yuv|nv21|jpeg).{0,60}(writeToFile|saveToDisk|\.write\()'
+    severity: block
+
+  # --- 模态表面 ---
+  - id: G05-020
+    check: regex_absent
+    files: [app/**]
+    pattern: '\bAlertDialog\b'
+    severity: block
+  - id: G05-021
+    check: regex_absent
+    files: [app/androidApp/**]
+    pattern: 'SYSTEM_ALERT_WINDOW|TYPE_APPLICATION_OVERLAY|TYPE_SYSTEM_ALERT'
+    severity: block
+  - id: G05-022
+    check: regex_absent
+    files: [app/androidApp/**]
+    pattern: 'setUrgentNotification|IMPORTANCE_HIGH|setFullScreenIntent'
+    severity: block
+
+  # --- 账户写 / 账户判定 ---
+  - id: G05-030
+    check: regex_absent
+    files: [app/**]
+    pattern: '(?i)\b(AppendAccount|DeleteAccount|RevokeAccount|CreateAccount|CompleteShardSet)\b'
+    severity: block
+  - id: G05-031
+    check: regex_absent
+    files: [app/**, core/**]
+    pattern: '(?i)\b(account_state\s*==|ACCOUNT_READY\b|ACCOUNT_DEGRADED\b|OUTCOME_PENDING_)'
+    severity: block
+  - id: G05-032
+    check: regex_absent
+    files: [app/**]
+    pattern: '(?i)account_req\s*==\s*(REQ_|AccountReq\.)'
+    severity: block
+  - id: G05-033
+    check: regex_absent
+    files: [app/**, core/**]
+    pattern: '(?i)\b(register|promote|commit)(Account|Template|ShardSet)\s*\('
+    severity: block
+
+  # --- 密钥材料 ---
+  - id: G05-040
+    check: regex_absent
+    files: [app/**, core/**]
+    pattern: '(?i)\b(network[-_]?secret|private[-_]?key|kek|wrapped_dek\s*=\s*"[^"]+")\b'
+    severity: block
+  - id: G05-041
+    check: regex_absent
+    files: [app/**, core/**]
+    pattern: '(?i)K_framework\s*=\s*["'']'
+    severity: block
+
+  # --- allowlist 反向确认（能力白名单在契约中声明）---
+  - id: G05-050
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'FRONTEND_CAP_FOREGROUND_SERVICE = 5;'
+    severity: block
+  - id: G05-051
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'reserved 100 to 199;                 // 任何"生物决策"类能力永久保留'
+    severity: block
+  - id: G05-052
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'bool no_local_inference = 3;'
+    severity: block
+  - id: G05-053
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'bool no_plaintext_frame_persistence = 4;'
+    severity: block

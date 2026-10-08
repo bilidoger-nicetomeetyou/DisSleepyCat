@@ -1,0 +1,35 @@
+# PROJECT-001 / buf 代码生成配置 (B3)
+#
+# 状态: 已冻结配置，PROJECT-001 **不执行** (约束: 不生成 proto 代码)。
+# 执行入口: tools/contract/generate.sh
+#   该脚本默认 dry-run，必须显式 DSF_ALLOW_CODEGEN=1 且指定 OUT_DIR 才会写入。
+#   任何写入产物目录的操作都必须被 .gitignore 覆盖，产物不得进冻结区。
+#
+# 目标语言与路径 (B3):
+#   Kotlin (JVM/Android) -> 由 PROJECT-001 生成的类型供 server/ 与 app/shared/ 使用
+#   路径规则: 由 --output 传入，默认为 .build/proto (禁止提交)
+
+version: v2
+
+managed:
+  enabled: true
+  override:
+    - file_option: java_package_prefix
+      value: com.example.dissleepycat.proto
+    - file_option: java_multiple_files
+      value: true
+    - file_option: go_package_prefix
+      value: github.com/dissleepycat/dsf/gen
+
+plugins:
+  - local: protoc-gen-kotlin
+    out: gen/kotlin
+    opt: grpc=true
+  - local: protoc-gen-grpc-kotlin
+    out: gen/kotlin
+    opt: grpc=true
+
+# 未来扩展 (可加性, 不影响冻结面):
+#   - local: protoc-gen-go        out: gen/go
+#   - remote: buf.build/protocolbuffers/wire     out: gen/wire
+#   工具链变更需 FROZEN-CHANGE。

@@ -1,0 +1,255 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A10 node_capability.proto — 节点能力、角色、gossip
+//
+// 依据: ADR-003 (分布式节点模型：每装即服务端节点、对等、能力可注册)
+//
+// 冻结要点:
+//   P1  严格对等。不存在 master / primary / admin / leader。
+//       NodeRole 是"描述性角色"，由能力集合推导，不携带任何权限。
+//   P2  能力驱动而非身份驱动。行为由 provides/requires 匹配决定。
+//       代码与契约层禁止按 node_id 特判。
+//   P3  唯一所有权。capability_id 全局唯一，任意时刻至多一个 owner。
+//       冲突由 witness ledger 仲裁（首个被见证的 claim 生效）。
+//       禁止 last-write-wins。
+//   P4  声明不等于事实。广告需探测 verified 后才被依赖。
+//   P5  租约 (CR-001 新增)。每次 claim 带 lease_expires_at，避免幽灵 owner。
+//   P6  gossip 反熵 (CR-001 新增): 能力注册表通过摘要向量 + Merkle
+//       提示做反熵对账，不做全量广播，也不做 LWW 合并。
+
+syntax = "proto3";
+
+package dsf.node_capability.v1;
+
+import "framework/v1/framework.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.node_capability.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/node_capability/v1;node_capabilityv1";
+
+enum CapabilityKind {
+  CAPABILITY_UNKNOWN = 0;
+  CAPABILITY_INFERENCE = 1;
+  CAPABILITY_LEDGER_REPLICA = 2;
+  CAPABILITY_WITNESS = 3;
+  CAPABILITY_SEALED_STORE = 4;
+  CAPABILITY_PASSIVE_SENSE = 5;
+  CAPABILITY_MODULE_HOST = 6;
+  CAPABILITY_ROUTING = 7;
+  reserved 100 to 199;
+}
+
+// P1: 描述性角色。由能力集合推导，零权限。
+// FROZEN 注释: 该枚举不得被用作授权依据。任何"按角色放行"的实现都是门禁违规。
+enum NodeRole {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_CAPTURER = 1;
+  ROLE_INFERER = 2;
+  ROLE_WITNESS = 3;
+  ROLE_REPLICA = 4;
+  ROLE_TRANSPORT_RELAY = 5;
+  reserved 100 to 199;
+  // 永久保留: ROLE_MASTER / ROLE_PRIMARY / ROLE_ADMIN / ROLE_LEADER / ROLE_ROOT
+}
+
+// 资源画像。被 NodeCapability.resources 引用，因此是 message 而非 enum。
+message ResourceProfile {
+  uint32 cpu_cores = 1;
+  uint64 memory_bytes = 2;
+  repeated string accelerators = 3;      // 广告值，使用前需探测 (P4)
+  uint64 storage_bytes = 4;
+  bool has_strongbox = 5;
+  bool has_tee = 6;
+  reserved 7 to 19;
+}
+
+message NodeCapability {
+  string capability_id = 1;  // 稳定，如 "inference/face/v3"
+  CapabilityKind kind = 2;
+  // 服务端填充，客户端不得指定 (P3)。
+  string owner_node_id = 3;
+  repeated string provides = 4;
+  repeated string requires = 5;
+  repeated string features = 6;
+  ResourceProfile resources = 7;
+  // P4: 未探测的广告不得被路由依赖。
+  bool verified = 8;
+  uint32 priority = 9;
+  int64 advertised_at_unix_ms = 10;
+  // P5: 租约到期后 claim 失效，防止幽灵 owner。
+  int64 lease_expires_at_unix_ms = 11;
+  // P1: 描述性角色，由 host 推导后回填。
+  NodeRole derived_role = 12;
+  // P6: 该能力在注册表中的账本序号，供反熵比对。
+  uint64 registry_seq = 13;
+  // P1: 该能力是否隐含降级标记（例如无 StrongBox 的软件密钥节点）。
+  bool degraded = 14;
+  reserved 15 to 34;
+}
+
+enum Disposition {
+  DISPOSITION_UNKNOWN = 0;
+  DISPOSITION_ACCEPTED = 1;
+  DISPOSITION_ALREADY_OWNED_BY_SELF = 2;
+  // P3: 冲突。current_owner_node_id 为唯一合法 owner。
+  DISPOSITION_CONFLICT = 3;
+  DISPOSITION_REJECTED_UNVERIFIED = 4;
+  DISPOSITION_REJECTED_LEASE_CONFLICT = 5;
+  reserved 100 to 199;
+  // 永久保留: DISPOSITION_FORCED / DISPOSITION_OVERRIDE
+}
+
+message CapabilityDisposition {
+  string capability_id = 1;
+  Disposition disposition = 2;
+  string current_owner_node_id = 3;
+  reserved 4 to 23;
+}
+
+// ---------------------------------------------------------------------------
+// gossip / 反熵 (CR-001 新增, P6)
+// ---------------------------------------------------------------------------
+
+// 单调摘要向量。用于检测"你缺什么/我多余什么"。
+message DigestVector {
+  // 命名空间 -> 版本号。命名空间如 "capability" / "module" / "ledger"。
+  map<string, uint64> namespaces = 1;
+  bytes vector_digest = 2;
+  reserved 3 to 22;
+}
+
+message MerkleHint {
+  string ledger_key = 1;
+  bytes root_hash = 2;
+  uint64 ledger_version = 3;
+  reserved 4 to 23;
+}
+
+// 反熵对账请求。只交换摘要，不交换内容。
+message AntiEntropyProbe {
+  dsf.framework.v1.Meta meta = 1;
+  DigestVector my_vector = 2;
+  repeated MerkleHint merkle_hints = 3;
+  // 我已知缺失的区间。
+  repeated uint64 missing_seqs = 4;
+  string peer_node_id = 5;
+  reserved 6 to 25;
+}
+
+message AntiEntropyOffer {
+  // 对方缺失的条目摘要（不含明文）。
+  repeated bytes entry_digests = 1;
+  // 我缺失但对方拥有的区间。
+  repeated MerkleHint merkle_hints = 2;
+  repeated uint64 missing_seqs = 3;
+  DigestVector peer_vector = 4;
+  reserved 5 to 24;
+}
+
+message GossipPushRequest {
+  dsf.framework.v1.Meta meta = 1;
+  // 新增或更新的能力条目。owner 冲突时服务端仲裁，接收方不得直接写入。
+  repeated NodeCapability capabilities = 2;
+  DigestVector vector = 3;
+  reserved 4 to 23;
+}
+
+message GossipPullRequest {
+  dsf.framework.v1.Meta meta = 1;
+  DigestVector vector = 2;
+  uint32 max_entries = 3;
+  reserved 4 to 23;
+}
+
+message GossipPushResponse {
+  dsf.framework.v1.Meta meta = 1;
+  uint64 registry_version = 2;
+  repeated string rejected_capability_ids = 3;
+  reserved 4 to 19;
+}
+
+message GossipPullResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated NodeCapability capabilities = 2;
+  DigestVector vector = 3;
+  uint64 registry_version = 4;
+  reserved 5 to 24;
+}
+
+// ---------------------------------------------------------------------------
+// 注册 / 查询 / 推送
+// ---------------------------------------------------------------------------
+
+message RegisterCapabilitiesRequest {
+  dsf.framework.v1.Meta meta = 1;
+  repeated NodeCapability capabilities = 2;
+  reserved 3 to 22;
+}
+
+message RegisterCapabilitiesResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated CapabilityDisposition dispositions = 2;
+  uint64 registry_version = 3;
+  reserved 4 to 23;
+}
+
+message DeregisterCapabilityRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string capability_id = 2;
+  string reason = 3;
+  reserved 4 to 23;
+}
+
+message DeregisterCapabilityResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool released = 2;
+  string reason = 3;
+  reserved 4 to 23;
+}
+
+message ListCapabilitiesRequest {
+  dsf.framework.v1.Meta meta = 1;
+  CapabilityKind filter_kind = 2;
+  string filter_provides = 3;
+  string filter_owner_node_id = 4;
+  // P4: 只返回已探测的。
+  bool only_verified = 5;
+  reserved 6 to 25;
+}
+
+message ListCapabilitiesResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated NodeCapability capabilities = 2;
+  uint64 registry_version = 3;
+  reserved 4 to 23;
+}
+
+message WatchCapabilitiesRequest {
+  dsf.framework.v1.Meta meta = 1;
+  uint32 coalesce_ms = 2;
+  reserved 3 to 22;
+}
+
+message WatchCapabilitiesResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated NodeCapability capabilities = 2;
+  uint64 registry_version = 3;
+  reserved 4 to 23;
+}
+
+service NodeCapabilityService {
+  rpc RegisterCapabilities(RegisterCapabilitiesRequest) returns (RegisterCapabilitiesResponse);
+  // P3: 无 force 字段。冲突返回 CONFLICT + 合法 owner。
+  rpc DeregisterCapability(DeregisterCapabilityRequest) returns (DeregisterCapabilityResponse);
+  rpc ListCapabilities(ListCapabilitiesRequest) returns (ListCapabilitiesResponse);
+  // 合并增量，非逐事件喷发。
+  rpc WatchCapabilities(WatchCapabilitiesRequest) returns (stream WatchCapabilitiesResponse);
+
+  // 反熵 / gossip (P6)
+  rpc AntiEntropy(AntiEntropyProbe) returns (AntiEntropyOffer);
+  rpc GossipPush(GossipPushRequest) returns (GossipPushResponse);
+  rpc GossipPull(GossipPullRequest) returns (GossipPullResponse);
+
+  // 缺席即契约:
+  //   无 ClaimCapabilityWithForce / 无 SetCapabilityOwner / 无 LWW merge
+  //   无 ElectLeader / 无 PromoteNode (P1 严格对等)
+}

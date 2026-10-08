@@ -1,0 +1,103 @@
+# PROJECT-001 / 一致性 fixture 规则（tools/contract/fixtures/）
+#
+# 依据: ADR-006 §6.1 (F-04) + R-10。
+# 本文件定义 D1..D4 四组 fixture 的**验收标准**。
+# 执行: tools/contract/fixtures/run-fixtures.sh（由 GATE-02 G02-060 调用）
+
+fixture_spec_version: 1
+oracle: tools/contract/fixtures/verify-vectors.py
+spec: tools/contract/fixtures/derivation-spec.md
+
+# 诚实边界: oracle 的 --emit 与 --check 共享同一份编码实现。
+# --check 能捕获"向量被误改 / 编码被无意改动"，但不能替代跨语言验证。
+# 独立验证由 PROJECT-012 (Kotlin 实现一致性测试) 完成。
+# 在 PROJECT-012 通过前，R-10 状态不得从 OPEN 改为 MITIGATED。
+independent_cross_check_required_by: PROJECT-012
+
+key_policy:
+  name: K_TEST_NON_PRODUCTION
+  bytes: 32
+  marker_required: NON_PRODUCTION
+  production_key_in_repo: forbidden
+  enforced_by: [GATE-04 G04-003, GATE-04 G04-004]
+
+D1:
+  file: account-id-vectors.json
+  intent: 跨节点账户派生一致性基础向量
+  must_assert:
+    - 单记录集合的 digest 与 account_id 稳定
+    - 多模态多记录集合的 digest 与 account_id 稳定
+    - 记录声明顺序不同 -> digest 与 account_id 完全相同
+    - 算法标识不同 -> account_id 必须不同
+    - record_version 不同 -> account_id 必须相同   # FIX-001
+  min_assertions: 5
+
+D2:
+  file: same-person.json
+  intent: 同一人在 3 个不同节点 / 不同时间 / 不同记录顺序下 -> 同一 account_id
+  must_assert:
+    - 三次独立运行的 canonical_template_digest 完全相同
+    - 三次独立运行的 account_id 完全相同
+    - run_context 中的 node_id / captured_at / session_id 不影响结果
+  min_assertions: 3
+
+D3:
+  file: different-person.json
+  intent: 不同人 -> 不同 account_id
+  must_assert:
+    - 全部 case 的 account_id 两两不同
+    - 同一 template_id 前缀下不同模板内容仍产生不同 account_id
+  min_assertions: 4
+
+D4:
+  file: collision-boundary.json
+  intent: 截断边界与碰撞边界
+  must_assert:
+    - account_id 恰为 HMAC 前 16 字节的 base64url（非全长）
+    - account_id 不等于 15 字节截断结果
+    - digest 差最后 1 字节 -> account_id 必须不同
+    - 更换 salt -> account_id 必须变化（salt 生效）
+    - digest 前 16 字节相同、后 16 字节不同 -> account_id 必须不同
+  min_assertions: 4
+  note: 不做真实 SHA-256 碰撞（不可行）。做的是可执行的边界证明，
+        用于证明实现没有走捷径（误截断 digest、省略 salt、忽略排序）。
+
+excluded_from_derivation:
+  - node_id
+  - virtual_ipv4
+  - device_id
+  - device_model
+  - hardware_serial
+  - created_at_unix_ms
+  - updated_at_unix_ms
+  - first_linked_unix_ms
+  - capture_session_id
+  - capture_frame_seq
+  - trace_id
+  - pipeline_stage
+  - sample_provenance_node_ids
+  - seal_alg
+  - wrapped_dek
+  - blob_nonce
+  - aad
+  - witnesses
+  - registry_seq
+  - ledger_version
+  - commitment_value
+  - auxiliary_data
+  - retention_class
+  - shard_index
+  - blinding
+  - policy_version
+  - policy_signature
+  - entry_digest
+  - prev_entry_digest
+  - record_version
+# 推广规则: 任何会随时间单调递增的字段都不得参与身份派生。
+# 否则账户增强 (augment) 会改变 account_id -> 身份分叉 -> 永久不可修复。
+
+assertion_invariants:
+  # 单调递增字段参与派生的典型后果（ADR-006 F-05/F-06 语境）
+  augment_must_not_fork_identity: true
+  enum_names_not_numbers_in_identity_encoding: true
+  records_sorted_by_template_id: true

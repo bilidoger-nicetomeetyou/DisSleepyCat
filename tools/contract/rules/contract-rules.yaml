@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# PROJECT-001 / 契约规则规则集（可执行镜像）
+#
+# 本文件是 tools/gate/rules/GATE-11.yaml 中 G11-014 与 G11-061 引用的规则源。
+# 它是 framework/v1/framework.proto 头部 R1..R8 的机器可读镜像。
+# 两处不一致即为缺陷：门禁会 fail。
+#
+# 规则变更属冻结面变更: 需 FROZEN-CHANGE + ARCH 双签 + 刷新 freeze.lock。
+version: 1
+frozen_by: PROJECT-001
+
+rules:
+  - id: R1
+    name: no_field_number_reuse
+    statement: 删除的字段号必须写入 reserved，永不复用、永不重编号
+    enforced_by: [buf-breaking-FILE, check-reserved.sh]
+    severity: block
+  - id: R2
+    name: additive_only_within_major
+    statement: 仅允许加性变更（新增字段 / 新增 rpc / 新增枚举值），需 api.minor +1
+    enforced_by: [buf-breaking-FILE]
+    severity: block
+  - id: R3
+    name: breaking_requires_new_major_package
+    statement: 破坏性变更必须新建 dsf.<domain>.v2 并行包，旧包只读且保留迁移窗口
+    enforced_by: [buf-breaking-FILE]
+    severity: block
+  - id: R4
+    name: server_never_trusts_client_result_fields
+    statement: 服务端永不信任客户端上报的结果字段；上报语义用 Report*/Submit*，断言语义不存在
+    enforced_by: [GATE-06 G11-040]
+    severity: block
+  - id: R5
+    name: deterministic_serialization_for_signing
+    statement: 签名相关一律使用 deterministic-v1（字段号升序、固定宽度整数、UTF-8、不省略默认值、无 map 顺序依赖）
+    enforced_by: [GATE-11 G11-060, derivation-spec.md]
+    severity: block
+  - id: R6
+    name: no_authority_in_enums
+    statement: 枚举不得承载权限/身份判定语义；判定只能由服务端 Evaluate* 产生
+    enforced_by: [GATE-07, GATE-09]
+    severity: block
+  - id: R7
+    name: absence_is_contract
+    statement: 每个 service 必须有对应缺席即契约清单
+    enforced_by: [check-negative-contract.sh]
+    severity: block
+  - id: R8
+    name: reserved_tail_in_every_message
+    statement: 每个 message 的字段号空间必须留有 reserved 尾段，供未来加性演进
+    enforced_by: [check-reserved.sh]
+    severity: block
+
+# 确定性序列化的具体取值 (R5)，与 tools/contract/fixtures/derivation-spec.md §1 同源。
+deterministic_v1:
+  integer_encoding: big_endian_fixed_width
+  text_encoding: utf-8
+  default_value_elision: forbidden
+  map_ordering: forbidden
+  field_order: ascending_field_number
+  protobuf_wire_format_as_input: forbidden
+
+# 缺席即契约清单本体在 tools/contract/rules/negative-contract.yaml。

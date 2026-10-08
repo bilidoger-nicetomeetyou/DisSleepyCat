@@ -1,0 +1,70 @@
+{
+  "fixture_schema": "dsf.fixture/v2",
+  "generated_by": "tools/contract/fixtures/verify-vectors.py",
+  "spec": "tools/contract/fixtures/derivation-spec.md",
+  "spec_revision": "FIX-002 (PROJECT-001B 闭环审计)",
+  "description": "D4 截断与碰撞边界",
+  "key_ref": "K_TEST_NON_PRODUCTION (非生产密钥, 禁止用于任何部署)",
+  "cases": [
+    {
+      "case_id": "D4-01-truncation-at-16-bytes",
+      "intent": "account_id 必须恰为 HMAC 前 16 字节的 base64url",
+      "hmac_sha256_hex": "a7e7247ed68ce60fb4723a880f7f726b1305c82fe596ba21682bbcf920cffbe9",
+      "expected_account_id": "p-ckftaM5g-0cjqID39yaw",
+      "wrong_if_full_mac": "p-ckftaM5g-0cjqID39yaxMFyC_llrohaCu8-SDP--k",
+      "wrong_if_15_bytes": "p-ckftaM5g-0cjqID39y",
+      "account_id": "p-ckftaM5g-0cjqID39yaw",
+      "key_ref": "K_TEST_NON_PRODUCTION"
+    },
+    {
+      "case_id": "D4-02-digest-one-bit-apart",
+      "intent": "模板记录最后 1 字节不同 -> account_id 必须不同",
+      "bundle": {
+        "records": [
+          {
+            "template_id": "t-face-0300",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8b"
+          }
+        ]
+      },
+      "canonical_template_digest_hex": "09a5b3e06b435d0a2b5d1609bdea9da4578ebc24ae8a1eb83985db55cf503089",
+      "account_id": "yjmptvm9XDhHQTZmxLLnTQ",
+      "must_differ_from": "p-ckftaM5g-0cjqID39yaw",
+      "key_ref": "K_TEST_NON_PRODUCTION"
+    },
+    {
+      "case_id": "D4-03-salt-isolation",
+      "intent": "更换 K_framework -> account_id 必须变化（salt 生效且不可省略）",
+      "annotations": {
+        "canonical_template_digest_hex": "7e57fdbc8cc8fe96d43ffe5c4a66ed93c567bfcebcd5ac52de874b6511b5d739"
+      },
+      "account_id_k_test": "p-ckftaM5g-0cjqID39yaw",
+      "account_id_k_alt_non_production": "HjevEr_EUudhUtYEXUdnog",
+      "must_differ_from": "p-ckftaM5g-0cjqID39yaw",
+      "key_ref": "K_TEST_NON_PRODUCTION / alt-key"
+    },
+    {
+      "case_id": "D4-04-shared-16-byte-prefix",
+      "intent": "两个 digest 前 16 字节相同、后 16 字节不同 -> account_id 必须不同",
+      "note": "证明 account_id 的输入是完整 32 字节 digest，未在 digest 侧提前截断",
+      "digest_a_hex": "000102030405060708090a0b0c0d0e0f00000000000000000000000000000000",
+      "digest_b_hex": "000102030405060708090a0b0c0d0e0fffffffffffffffffffffffffffffffff",
+      "account_id_a": "UxwayYHr07U4-EQQVfoSzg",
+      "account_id_b": "Tjs1ajPe430my49SQ_rL_g",
+      "must_differ": true,
+      "key_ref": "K_TEST_NON_PRODUCTION"
+    },
+    {
+      "case_id": "D4-05-key-length-pinned",
+      "intent": "K 长度必须恰为 32 字节；长度即安全参数的一部分",
+      "expect": "reject",
+      "reject_reason_contains": "K length must be exactly 32",
+      "probe": {
+        "key_len": 31
+      }
+    }
+  ]
+}

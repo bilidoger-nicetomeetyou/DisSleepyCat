@@ -1,0 +1,73 @@
+# PROJECT-000 / EasyTier 参数冻结清单
+# 依据 ADR-004（F-10 / F-11 冻结面）
+#
+# 变更规则:
+#   marked "forbidden" 的键  -> 禁止修改；改动即冻结破坏
+#   marked "frozen-change"  -> 需 FROZEN-CHANGE 记录 + ARCH/SEC 双签 + freeze.lock 刷新
+#
+# 权威性: 本文件是网络参数的唯一定义处。文档与代码只允许引用键名，不得内联数值。
+
+meta:
+  owner: NET
+  reviewers: [ARCH, SEC]
+  frozen_by: PROJECT-000
+  e2e_easytier_version: "1.x"      # 具体次版本由 PROJECT-004 固定后写入 freeze.lock
+
+network:
+  backend: "easytier"              # forbidden — 唯一网络底座
+  # 允许的地址空间仅此一段；禁止新增第二网段用于"临时绕过"
+  ipv4_pool: "10.144.144.0/24"     # frozen-change
+  # 10.144.144.1  保留，不可分配（诊断占位）
+  # 10.144.144.2 - 10.144.144.254 可分配节点虚拟 IP
+  virtual_ipv4_assignable: "10.144.144.2-10.144.144.254"   # frozen-change
+  hostname_pattern: "dsc-{node_id[0:8]}"                   # extensible
+
+security:
+  mtls:
+    required: true                 # forbidden
+    client_auth: true              # forbidden
+    # 拒绝无 attestation 的握手，并返回 requires_reattest
+    attestation_enforced: true     # forbidden
+  tunnel:
+    encryption_required: true      # forbidden
+    # 传输加密 + 应用层 AEAD 双层（ADR-005 §5.3）
+    application_layer_aead: true   # forbidden
+  secret:
+    mode: "per-deployment"         # forbidden
+    min_entropy_bytes: 32          # forbidden — 禁止下调
+    encoding: "base64"             # forbidden
+    default_allowed: false         # forbidden
+    # 禁止: 固定/共享/默认/示例 secret；禁止命令行传参（shell history）
+    distribution: "out-of-band-manual"   # forbidden
+    rotate_on_compromise: true     # forbidden
+  # exit node / 子网代理: 禁用即安全属性，不得开启
+  exit_node:
+    enabled: false                 # forbidden
+  subnet_proxy:
+    enabled: false                 # forbidden
+
+nat:
+  hole_punching: true              # forbidden
+  # 对称 NAT 打洞失败时的兜底；relay 只能在虚拟网内
+  relay_fallback:
+    enabled: true                  # forbidden
+    allowed_relay_cidr: "10.144.144.0/24"   # forbidden — 禁止公网中继
+
+transport:
+  mtu: 1380                        # frozen-change
+  keepalive_interval_seconds: 25   # frozen-change
+  keepalive_timeout_seconds: 75   # frozen-change
+  # 单节点可持有的对等连接上限（防止异常拓扑）
+  max_peers_per_node: 64           # frozen-change
+
+application_layer:                  # 可观测，不改变网络底座
+  # 服务间契约端口仅在虚拟网内监听
+  bind_cidr: "10.144.144.0/24"     # forbidden — 禁止绑定 0.0.0.0 对外暴露
+  reconnect_backoff_seconds: [2, 5, 15, 60]   # frozen-change
+  handshake_timeout_seconds: 10    # frozen-change
+
+audit:
+  # 链路状态供管道降级决策使用（PASSIVE_LINK_STATE），不产生用户可见错误
+  expose_link_state: true          # frozen-change
+  # 禁止记录任何 payload；仅记录元数据
+  log_payload: false               # forbidden

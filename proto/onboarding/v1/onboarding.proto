@@ -1,0 +1,211 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A2 onboarding.proto — 首次告知、权限、同意记录
+//
+// 依据: ADR-008 (渐进式无感注册) F-18 / 约束 10 / 约束 12
+//
+// 冻结要点:
+//   O1  告知文档由服务端签名下发；客户端不得改写、缩短、弱化。
+//       展示前校验 content_digest，校验失败不得展示。
+//   O2  一次告知、一次申请。MarkOnboardingComplete 之后禁止任何再提示。
+//   O3  NO MODAL。首启告知本身也不得使用阻塞式模态全屏。
+//   O4  权限被拒 -> ONBOARDING_DEGRADED + 非模态 chip，NOT 再弹窗。
+//   O5  同意记录 (CR-001 新增) 必须可审计、可导出、不可编辑。
+//       consent_record 是"用户看到了什么"的唯一权威，不接受客户端上报文案。
+//   O6  同意记录必须如实包含不可撤销性声明 (ADR-006)：账户不可注销、
+//       不可重注册。这是法务要求 (E3 清单 L-01)，不可省略。
+
+syntax = "proto3";
+
+package dsf.onboarding.v1;
+
+import "framework/v1/framework.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.onboarding.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/onboarding/v1;onboardingv1";
+
+enum Permission {
+  PERMISSION_UNKNOWN = 0;
+  PERMISSION_CAMERA = 1;
+  PERMISSION_MICROPHONE = 2;
+  reserved 100 to 199;
+}
+
+enum OnboardingPhase {
+  ONBOARDING_UNKNOWN = 0;
+  ONBOARDING_NOTICE_PENDING = 1;
+  ONBOARDING_PERMISSION_PENDING = 2;
+  ONBOARDING_COMPLETE = 3;
+  // 权限被拒。降级处理，绝不再弹窗 (O4)。
+  ONBOARDING_DEGRADED = 4;
+  // 用户显式跳过了说明页 (可跳过 -> O3)。
+  ONBOARDING_SKIPPED_TO_DEGRADED = 5;
+  reserved 100 to 199;
+}
+
+// 合法相变 (ADR-008 状态机)。服务端维护；客户端上报的 phase 一律忽略。
+//   NOTICE_PENDING   -> PERMISSION_PENDING | SKIPPED_TO_DEGRADED
+//   PERMISSION_PENDING -> COMPLETE | DEGRADED
+//   DEGRADED         -> COMPLETE   (仅当用户在系统设置中授予后回到应用)
+//   COMPLETE         -> (终态)
+// 禁止相变: COMPLETE -> NOTICE_PENDING / PERMISSION_PENDING (违反 O2)
+
+message PermissionSpec {
+  Permission permission = 1;
+  // 服务端签名、冻结、按 locale 解析。
+  string rationale = 2;
+  // 技术性隐私说明，例如 "raw frames are discarded server-side"。
+  string privacy_note = 3;
+  // 该权限被拒后受影响的 capability 列表（用于非模态提示措辞）。
+  repeated string degraded_capabilities = 4;
+  reserved 5 to 24;
+}
+
+message OnboardingNotice {
+  // 稳定 id，例 "notice/1.0.0/zh-CN"。
+  string notice_id = 1;
+  string app_version = 2;
+  string locale = 3;
+  // MUST 同时提及摄像头与麦克风 (约束 10)。
+  string body = 4;
+  repeated PermissionSpec permissions = 5;
+  // FROZEN false 永久 (O3)。字段存在只为让"不可能模态"可被门禁测试。
+  bool modal_allowed = 6;
+  // MUST be false 永久：告知不得声称可随时退出 (ADR-006)。
+  bool revocable_claim_allowed = 7;
+  string content_digest = 8;
+  bytes signed_document = 9;
+  reserved 10 to 29;
+}
+
+message GetFirstLaunchNoticeRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string app_version = 2;
+  string locale = 3;
+  reserved 4 to 23;
+}
+
+message GetFirstLaunchNoticeResponse {
+  dsf.framework.v1.Meta meta = 1;
+  OnboardingNotice notice = 2;
+  OnboardingPhase phase = 3;
+  bool already_complete = 4;
+  reserved 5 to 24;
+}
+
+// --- 同意记录 (CR-001 新增, O5/O6) ---
+
+enum ConsentKind {
+  CONSENT_UNKNOWN = 0;
+  // 首次告知。核心记录。
+  CONSENT_FIRST_LAUNCH_NOTICE = 1;
+  reserved 100 to 199;
+  // CONSENT_REVOKE / CONSENT_WITHDRAW 永久保留：
+  // 同意记录本身不可撤销、不可编辑 (与账户不可撤销性一致)。
+}
+
+message ConsentRecord {
+  string record_id = 1;
+  ConsentKind kind = 2;
+  string notice_id = 3;  // 指向被展示的确切文档
+  string content_digest = 4;  // 展示内容的摘要
+  string locale = 5;
+  string app_version = 6;
+  int64 shown_at_unix_ms = 7;
+  // MUST be true: 文档包含不可撤销性声明 (O6)。门禁 GATE-07 断言。
+  bool includes_irrevocability_notice = 8;
+  // MUST be false: 未声称可退出 (O6)。
+  bool claims_revokable = 9;
+  // 展示该文档的节点 (审计)。不参与任何身份派生 (ADR-006 F-07)。
+  string shown_by_node_id = 10;
+  dsf.framework.v1.CryptoProof signature = 11;
+  reserved 12 to 31;
+}
+
+message ReportConsentRecordRequest {
+  // 客户端只能上报"已展示"，不能提交文案内容 (O1/O5)。
+  dsf.framework.v1.Meta meta = 1;
+  string notice_id = 2;
+  string content_digest = 3;
+  string locale = 4;
+  bool skipped_reading = 5;
+  reserved 6 to 25;
+}
+
+message ReportConsentRecordResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ConsentRecord record = 2;
+  reserved 3 to 22;
+}
+
+message GetConsentRecordRequest {
+  dsf.framework.v1.Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message GetConsentRecordResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ConsentRecord record = 2;
+  // 供用户自查："系统对你记录了什么"。
+  string export_ref = 3;
+  reserved 4 to 23;
+}
+
+message ReportPermissionOutcomeRequest {
+  dsf.framework.v1.Meta meta = 1;
+  Permission permission = 2;
+  bool granted = 3;
+  // 仅 granted 时设置，用于开启对应采集流。
+  string system_grant_token_ref = 4;
+  reserved 5 to 24;
+}
+
+message ReportPermissionOutcomeResponse {
+  dsf.framework.v1.Meta meta = 1;
+  OnboardingPhase phase = 2;
+  // 非阻塞、非模态的下一步，用户可永久忽略。
+  string inline_next_step = 3;
+  reserved 4 to 23;
+}
+
+message MarkOnboardingCompleteRequest {
+  dsf.framework.v1.Meta meta = 1;
+  repeated Permission granted_permissions = 2;
+  reserved 3 to 22;
+}
+
+message MarkOnboardingCompleteResponse {
+  dsf.framework.v1.Meta meta = 1;
+  OnboardingPhase phase = 2;
+  // true => 框架进入完全被动模式 (O2)。
+  bool passive_mode_engaged = 3;
+  dsf.framework.v1.Error error = 4;
+  reserved 5 to 24;
+}
+
+message GetOnboardingStateRequest {
+  dsf.framework.v1.Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message GetOnboardingStateResponse {
+  dsf.framework.v1.Meta meta = 1;
+  OnboardingPhase phase = 2;
+  repeated Permission granted_permissions = 3;
+  repeated Permission missing_permissions = 4;
+  uint64 state_version = 5;
+  reserved 6 to 25;
+}
+
+service OnboardingService {
+  rpc GetFirstLaunchNotice(GetFirstLaunchNoticeRequest) returns (GetFirstLaunchNoticeResponse);
+
+  // 同意记录 (CR-001 新增)
+  rpc ReportConsentRecord(ReportConsentRecordRequest) returns (ReportConsentRecordResponse);
+  rpc GetConsentRecord(GetConsentRecordRequest) returns (GetConsentRecordResponse);
+
+  rpc ReportPermissionOutcome(ReportPermissionOutcomeRequest) returns (ReportPermissionOutcomeResponse);
+  rpc MarkOnboardingComplete(MarkOnboardingCompleteRequest) returns (MarkOnboardingCompleteResponse);
+  rpc GetOnboardingState(GetOnboardingStateRequest) returns (GetOnboardingStateResponse);
+  // 缺席即契约: 无 RePromptPermission / ShowConsentDialog / RevokeConsent (O2/O4)
+}

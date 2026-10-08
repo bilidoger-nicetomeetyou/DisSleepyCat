@@ -1,0 +1,85 @@
+{
+  "fixture_schema": "dsf.fixture/v2",
+  "generated_by": "tools/contract/fixtures/verify-vectors.py",
+  "spec": "tools/contract/fixtures/derivation-spec.md",
+  "spec_revision": "FIX-002 (PROJECT-001B 闭环审计)",
+  "description": "D3 不同人 -> 不同 account_id",
+  "key_ref": "K_TEST_NON_PRODUCTION (非生产密钥, 禁止用于任何部署)",
+  "cases": [
+    {
+      "case_id": "D3-person-P1",
+      "intent": "person-P1 的派生（template_id 与 P1 相同，仅内容不同）",
+      "bundle": {
+        "records": [
+          {
+            "template_id": "t-face-0200",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          },
+          {
+            "template_id": "t-voice-0200",
+            "modality_name": "MODALITY_AUDIO_PCM",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
+          }
+        ]
+      },
+      "canonical_template_digest_hex": "bbd9972775901170365e627b9e9be90530f0870c94b362f83dda1e1687c2ee9b",
+      "account_id": "ixO5LadBll6oAasAGfGY4w",
+      "key_ref": "K_TEST_NON_PRODUCTION"
+    },
+    {
+      "case_id": "D3-person-P2",
+      "intent": "person-P2 的派生（template_id 与 P1 相同，仅内容不同）",
+      "bundle": {
+        "records": [
+          {
+            "template_id": "t-face-0200",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a"
+          },
+          {
+            "template_id": "t-voice-0200",
+            "modality_name": "MODALITY_AUDIO_PCM",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b"
+          }
+        ]
+      },
+      "canonical_template_digest_hex": "15976a3bb422e4a3328ba7aa1af3769eaa6c0ab15b5fd1d625f54b1b9d3adaa4",
+      "account_id": "KyNiHfJgJJj47WRD7ePLOw",
+      "key_ref": "K_TEST_NON_PRODUCTION"
+    },
+    {
+      "case_id": "D3-person-P3",
+      "intent": "person-P3 的派生（template_id 与 P1 相同，仅内容不同）",
+      "bundle": {
+        "records": [
+          {
+            "template_id": "t-face-0200",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+          },
+          {
+            "template_id": "t-voice-0200",
+            "modality_name": "MODALITY_AUDIO_PCM",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"
+          }
+        ]
+      },
+      "canonical_template_digest_hex": "482f6e3889d50079cfb8221f7bcf29b576d04cd9f30683e347e0ea5ed7b5b3d0",
+      "account_id": "J1bDn_fFSwSxeRdG_a43UA",
+      "key_ref": "K_TEST_NON_PRODUCTION"
+    }
+  ]
+}

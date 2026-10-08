@@ -1,0 +1,98 @@
+# R-10 状态棘轮（PROJECT-001C）
+#
+# 目的: 让"R-10 未闭环前不放行 PROJECT-008（8a）"成为**可执行检查**，
+#       而不是一句政策。
+#
+# 棘轮原理: 本文件的 `status` 与 `cross_language_verified` 被 GATE-12 断言为
+#           当前值。任何把它们改成"已闭环"的改动，都会先被门禁拦下，
+#           强制走 FROZEN-CHANGE + 双签，从而无法静默放行。
+#
+# ✅ 关闭 R-10 的合法顺序已于 2026-10-08 全部执行完毕（CR-006）。
+#    以下 6 步保留为流程说明，供后续同类棘轮参照。
+#
+# 关闭 R-10 的唯一合法顺序:
+#   1. PROJECT-012 完成 Kotlin 实现对全部 35 条向量的逐条一致性
+#      + 9 个规范拒绝用例的行为一致性
+#   2. reports/PROJECT-012.md 写入并包含 35/35 与 9/9 证据
+#   3. 追加 FROZEN-CHANGE 记录（CHANGELOG-frozen.md）+ ARCH/SEC 双签
+#   4. 修改本文件 status: OPEN -> MITIGATED, cross_language_verified: false -> true
+#   5. tools/freeze/refresh-lock.sh + tools/gate/gate.sh 全通过
+#   6. 同步更新本文件的两个 GATE-12 断言规则（G11-100 / G11-101）
+#
+# 跳步的后果: 第 4 步在第 6 步之前会导致 GATE-12 fail —— 这是刻意的。
+
+r10:
+  # 风险描述
+  description: 跨节点模板派生不一致 -> 同一人产生两个 account_id
+  severity: 严重
+  probability: 中
+
+  # === 棘轮字段（GATE-12 G11-100 / G11-101 断言当前值）===
+  # 2026-10-08 PROJECT-012 闭环 -> MITIGATED（CR-006，ARCH-002 + SEC-002）
+  # 棘轮断言已同步改为断言 MITIGATED / true：静默翻回 OPEN 会被门禁拦下。
+  status: MITIGATED
+  cross_language_verified: true
+
+  # 闭环构成
+  spec_complete: true          # FIX-002 封闭 6 个缺口
+  vectors_complete: true       # 35 条断言
+  fixture_assertions: 35
+  rejection_cases: 9
+  oracle: tools/contract/fixtures/verify-vectors.py
+  spec: tools/contract/fixtures/derivation-spec.md
+  permanent_commitments:       # §1.6.1 一旦发布即永久承诺
+    - deterministic-v1
+    - bundle_schema_version_1
+    - K_framework_32_bytes
+
+  # 已闭环（原唯一缺口，CR-006）
+  closed_gap:
+    what: 跨语言独立实现一致性未验证
+    closed_by: PROJECT-012（ARCH 解除 `.kt` 禁令后实施）
+    independent_implementation: server/src/derivation/  （Kotlin，与 Python 预言机不同语言）
+    kotlin_semantic_assertions: 27
+    python_oracle_assertions: 35
+    assertion_count_delta_reason: >
+      D4-01 在预言机中计为"account_id 与自身相等"——一次恒真自比较；
+      Kotlin 侧改为 4 条实质截断断言。其余 case 分类一一对应。
+    rejection_cases_matched: 9
+    diff_analysis: 空
+    cross_language_defects_found: 3
+      - template_id 误作排序键（G-1 同型，单节点测试无法暴露）
+      - node_id 派生误读 X.509 SPKI 而非原始 EC 点
+      - Shamir 多项式求值与拉格朗日符号因子写错
+    closed_on: 2026-10-08
+
+  # 仍未闭环的派生相关风险（不由 R-10 承载）
+  residual_risks:
+    - id: R-29
+      what: Shamir 分片为骨架实现（BigInteger / 非常数时间 /
+        域为 secp256k1 阶素数而非契约 SHAMIR_ALG_SHAMIR_BN256 的 BN256 标量域）
+      impact: 在切换到常数时间 BN256 实现前，不得用于保护真实秘密
+      owner: PROJECT-008 8a
+
+  # 历史缺口（已闭环，保留以供追溯）
+  open_gap:
+    what: 跨语言独立实现一致性未验证
+    why_insufficient: 预言机的 --emit 与 --check 共享同一份编码实现，
+      只能捕获"向量被误改 / 编码被无意改动"，不能替代跨语言验证
+    owner: PROJECT-012
+    acceptance:
+      - Kotlin 实现对全部 35 条向量逐条一致
+      - 9 个规范拒绝用例行为一致（空 bundle / 重复记录 / 未知算法 /
+        未知量化 / 未知模态 / 空 template_ref / 记录数超限 /
+        单记录超限 / K 长度错误）
+      - 无实现差异（差异分析报告必须为空或全部解释）
+
+  # 被阻塞对象（8a 已于 2026-10-08 放行）
+  released:
+    - card: PROJECT-008
+      segment: 8a
+      scope: 派生 / 幂等 upsert / 见证仲裁
+      released_on: 2026-10-08
+      released_by: CR-006（ARCH-002 + SEC-002）
+      caveat: R-29 仍在 —— Shamir 生产化未完成，见 residual_risks
+  blocked: []
+    - card: PROJECT-015
+      scope: e2e 干跑需要账户派生结果
+      released_when: r10.status == MITIGATED

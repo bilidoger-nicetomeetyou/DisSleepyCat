@@ -1,0 +1,84 @@
+# PROJECT-001 / 模块注册规则（C7）
+#
+# 依据 ADR-010 (M1..M8) 与 ADR-009 (F-12)。
+# 本文件是 modules/ 下所有模块的**准入规则唯一权威源**。
+# host 实现（PROJECT-010）必须逐条实现本文件，不得在代码里另写一套。
+rules_version: 1
+frozen_by: PROJECT-001
+contract: proto/module/v1/module.proto
+
+# --- 准入：manifest 必须齐备（M1/M2）---
+manifest_required_fields:
+  - module_id              # 反向 DNS；移除后永不复用
+  - version                # semver
+  - framework_api          # 必须在冻结窗口内
+  - kind                   # ModuleKind
+  - account_req            # 声明式，注册后不可变
+  - entrypoint             # host 可解析描述符，非模块自定义加载路径
+  - artifact_digest        # sha256
+  - publisher_key_id
+  - signature              # Ed25519 over deterministic-v1 canonical bytes
+  - canonicalization       # 必须 deterministic-v1
+  - manifest_schema_version
+
+# --- 签名（M2）---
+signature:
+  alg: Ed25519
+  signed_bytes: manifest canonical bytes, excluding the signature field itself
+  canonicalization: deterministic-v1
+  verify_at: [register_time, load_time]     # 双验，消除 TOCTOU
+  skip_switch: forbidden
+  on_artifact_mismatch: MODULE_QUARANTINED
+
+# --- API 窗口（M3）---
+api_window:
+  source: framework build 的 min/max
+  outside_window: reject
+  auto_compat_shim: forbidden        # 掩盖不兼容 = 把安全问题推迟到运行时
+  major_change_path: dsf.<domain>.v2 并行包，旧包只读并保留迁移窗口
+
+# --- 分级（M4 + ADR-009）---
+account_req:
+  declared_by: module_manifest
+  mutable_at_runtime: false
+  set_module_account_req_rpc: absent
+  mismatch_action: REJECT_ACCOUNT_REQ_MISMATCH
+  override_requires: account_req_override_reason
+
+# --- 沙箱与能力（M5/M6 + ADR-010）---
+sandbox:
+  isolation: 模块在宿主沙箱内执行
+  forbidden:
+    - 反射宿主内部
+    - 直连宿主数据库
+    - 自开监听端口
+    - 自行渲染模态表面（只能请求 ModalityHint，由 host 渲染）
+    - 直接读写账户账本（只能经契约 + WriteAuthorization，host 代持）
+    - 引入非 EasyTier 网络路径
+    - 端侧生物推理
+  discovery: manifest-only（无类路径发现、无反射扫描、无远程 dex）
+
+# --- 可用性检查（M7）---
+availability:
+  decided_by: host
+  mechanism: AccountStateService.EvaluateRequirement
+  module_may_decide_itself: false
+
+# --- 发现（M8）---
+discovery:
+  api: DiscoverModules
+  returns: [manifests, availability(含账户状态影响), registry_version]
+  filters: [filter_kinds, filter_provides, only_available_now]
+
+# --- 卸载 ---
+deregister:
+  audit: true
+  removes_module_data: false          # 注销不删除其产生的账本/模板数据
+  module_id_reusable: false
+
+# --- 门禁映射 ---
+enforced_by:
+  - GATE-09 (签名 / API 窗口 / manifest-only)
+  - GATE-10 (分级映射 / 可用性由 host 判定)
+  - GATE-07 (非模态)
+  - GATE-02 (模块不得直写账本)

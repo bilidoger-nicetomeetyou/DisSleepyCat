@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PROJECT-017 文案。
+
+  两条纪律：
+  1. 常驻被动活动指示（S5）文案**不得**含身份/账户/模板信息。
+     由 frontend-core 的 IndicatorPolicy.verifyNoIdentityInIndicator 校验，
+     且**降级态与正常态使用同一文案** —— 若降级时换文案，
+     旁观者可由文案差异反推网络状态，进而反推采集阶段（枚举侧信道）。
+  2. 提示仅三种非模态表面（chip / banner / inline_status，ADR-009 F-16）。
+     本文件不含任何"弹窗/强提醒/追问"文案。
+-->
+<resources>
+    <string name="app_name">DisSleepyCat</string>
+
+    <!-- 唯一常驻被动活动指示 -->
+    <string name="passive_indicator_channel_name">后台服务</string>
+    <string name="passive_indicator_title">后台服务运行中</string>
+    <string name="passive_indicator_text">正在使用相机与麦克风</string>
+
+    <!-- 首启告知：只告知摄像头与麦克风及用途（ADR-008） -->
+    <string name="onboarding_camera_purpose">用于在你的人脸不确定时，通过你的面容确认是你</string>
+    <string name="onboarding_microphone_purpose">用于在人脸不确定时，通过你的声音特征辅助确认是你</string>
+    <string name="onboarding_grant_action">开启</string>
+
+    <!-- 非模态降级说明（内容区内联，非弹窗、不追问） -->
+    <string name="degradation_partial_factors">部分识别因子不可用，识别仍在后台继续</string>
+</resources>

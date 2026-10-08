@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  android:allowBackup / dataExtractionRules —— DECISION-006（ARCH-005 + SEC-005，ACCEPTED）
+
+  裁决：allowBackup 由 true 改为 false，并显式禁止云备份与设备迁移。
+  这是**双保险**：任一层被误改，另一层仍在（失败安全）。
+
+  为什么必须关闭备份：
+    1. allowBackup=true 会把应用私有目录（含密钥句柄、密封件、会话状态、
+       账本条目）交给设备外的备份服务器 —— 与 ADR-005 §决策 1
+       「私钥材料永不出安全域」的 private_key_export: forbidden 直接冲突。
+    2. ADR-006 F-05 要求账户数据永久不可撤销、不可重注册。设备外的额外副本
+       会扩大 R-07 去标识化（L-04/L-05 未答复）的处置面。
+    3. ADR-001（薄前端）：前端不应持有需要备份保护的状态。
+
+  残余风险 R-33：android:allowBackup=false 的覆盖范围依厂商而异。
+    Android 12+ 的 D2D 走独立迁移通道，部分厂商实现不遵循 allowBackup。
+    本裁决消除的是**平台声明层面**的敞口，无法消除厂商通道层面。
+
+  ⚠ 规则里**没有** denylist 关键字，避免触犯 R-32（注释不得出现被禁字面量）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 前台服务基础权限 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <!-- 前台服务精确类型权限（Android 14+ 必需） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+
+    <!-- Android 13+ 常驻被动活动指示 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      摄像头与麦克风：契约要求「首次启动只告知摄像头和麦克风并申请权限」。
+      静态声明 + 运行期动态申请是正确组合；**告知与申请的时序**由
+      frontend-core 的 PermissionSequencer 保证（一次性，之后不再提示）。
+    -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!--
+      硬件为可选：无相机的设备仍可运行（降级为 L0/L1 分级能力），
+      与「账户不是使用前提」一致。
+    -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <application
+            android:name=".DisSleepyCatApplication"
+            android:allowBackup="false"
+            android:dataExtractionRules="@xml/data_extraction_rules"
+            android:fullBackupContent="@xml/backup_rules"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:supportsRtl="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+                android:exported="true"
+                android:name=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          S3/S4：前台服务宿主容器。
+
+          foregroundServiceType 必须精确列出三项：
+            camera           —— 采集
+            microphone       —— 采集
+            connectedDevice  —— mTLS 常驻通道（ADR-004/ADR-005）
+
+          stopWithTask=false 使服务在 Activity 退出后仍常驻
+          （无感识别要求全流程不中断）。
+        -->
+        <service
+                android:name=".ForegroundHostService"
+                android:exported="false"
+                android:foregroundServiceType="camera|microphone|connectedDevice"
+                android:stopWithTask="false" />
+
+    </application>
+
+</manifest>

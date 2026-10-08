@@ -1,0 +1,314 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A4 auto_register.proto — 自动注册、分片提交、唯一性检查
+//
+// 依据: ADR-002 (管道 L3) / ADR-006 (账户唯一) / ADR-008 (渐进式无感注册)
+//
+// 冻结要点:
+//   R1  阶段推进服务端权威。客户端只能 ReportObservation / SubmitShard。
+//       没有 Register / Commit / Promote / Finalize 客户端可调用 RPC。
+//   R2  分片提交 (CR-001 新增): 模板以 Shamir 分片集合形式分批提交。
+//       规则：分片必须全部到位才允许组装；集合不完整 -> ERR_SHARD_SET_INCOMPLETE。
+//       绝不允许"先写一半再补"产生半成品模板/半成品账户。
+//   R3  唯一性检查 (CR-001 新增) 是只读操作。检查本身绝不创建账户。
+//       必须携带 pipeline_proof；否则构成账户存在性探测 oracle，拒。
+//   R4  高质量门槛。min_sessions >= 3 且跨不同时间段。
+//   R5  无 UI 事件。progress 仅供 chip 显示，且量化后下发。
+//   R6  原子链接: 全部阶段就绪后单次原子 append。失败整体回滚。
+//   R7  硬件不绑账户: sample_provenance 仅审计，不参与派生。
+
+syntax = "proto3";
+
+package dsf.auto_register.v1;
+
+import "framework/v1/framework.proto";
+import "capture/v1/capture.proto";
+import "storage/v1/storage.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.auto_register.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/auto_register/v1;auto_registerv1";
+
+enum RegisterPhase {
+  REGISTER_UNKNOWN = 0;
+  // 默认状态。样本不足。
+  REGISTER_PASSIVE_OBSERVE = 1;
+  // 同会话内一致，但跨会话不稳定。
+  REGISTER_CANDIDATE_FORMING = 2;
+  // 通过冻结质量门槛 (R4)。
+  REGISTER_TEMPLATE_STABLE = 3;
+  // 模板已密封并原子追加到账本。
+  REGISTER_LINKED = 4;
+  // 已有账户的持续改善。永不重建、永不改 account_id。
+  REGISTER_AUGMENTING = 5;
+  // 质量门槛在当前传感器/光照下不可达。静默，不提示、不放弃。
+  REGISTER_STARVED = 6;
+  reserved 100 to 199;
+  // 缺席即契约: REGISTER_DELETE / REGISTER_RESET / REGISTER_OVERWRITE 永久保留
+}
+
+// 合法相变 (服务端权威):
+//   PASSIVE_OBSERVE  <-> CANDIDATE_FORMING
+//   CANDIDATE_FORMING <-> PASSIVE_OBSERVE        (质量回退, 正常)
+//   TEMPLATE_STABLE  -> LINKED                    (原子 append)
+//   LINKED           -> AUGMENTING -> LINKED
+//   任意             -> STARVED                   (可逆)
+// 禁止相变: LINKED -> PASSIVE_OBSERVE (账户不可撤销, F-05)
+//           LINKED -> CANDIDATE_FORMING (账户不可重注册, F-06)
+
+message QualityThresholds {
+  uint32 min_samples = 1;
+  uint32 min_sessions = 2;  // FROZEN >= 3
+  float min_intra_consistency = 3;  // 同一次采样内自洽
+  float min_inter_consistency = 4;  // 跨会话一致 (最关键, 不可靠挑帧刷高)
+  float min_liveness = 5;
+  float min_angle_coverage = 6;
+  float max_noise_ratio = 7;
+  // 必须跨不同时间段 (R4)。单位: 小时。
+  uint32 min_session_span_hours = 8;
+  reserved 9 to 28;
+}
+
+message QualityReport {
+  // 全部由服务端计算。客户端上报的观测仅作输入。
+  uint32 sample_count = 1;
+  uint32 sessions_spanned = 2;
+  float intra_consistency = 3;
+  float inter_consistency = 4;
+  float liveness_median = 5;
+  float angle_coverage = 6;
+  float noise_ratio = 7;
+  uint32 session_span_hours = 8;
+  // 冻结门槛回显，供审计。
+  QualityThresholds thresholds = 9;
+  // 服务端记录的被拒帧统计 (含 quality verdict 分布)，供调参但不进模板。
+  uint32 rejected_frames = 10;
+  reserved 11 to 30;
+}
+
+message RegisterState {
+  RegisterPhase phase = 1;
+  // 0..1，仅供 chip 显示。服务端量化后下发 (R5)。
+  float progress = 2;
+  QualityReport quality = 3;
+  // 仅当 phase == REGISTER_LINKED。
+  string account_id = 4;
+  int64 updated_at_unix_ms = 5;
+  // 仅审计 (R7)。绝不参与 account_id 派生。
+  repeated string sample_provenance_node_ids = 6;
+  uint64 state_version = 7;
+  reserved 8 to 27;
+}
+
+// ---------------------------------------------------------------------------
+// 分片提交 (CR-001 新增, R2)
+// ---------------------------------------------------------------------------
+
+enum ShardSetState {
+  SHARD_SET_UNKNOWN = 0;
+  // 已建集合，尚未收齐分片。
+  SHARD_SET_OPEN = 1;
+  // 分片收齐，等待服务端组装。
+  SHARD_SET_COMPLETE = 2;
+  // 已组装为密封模板 (原子)。
+  SHARD_SET_ASSEMBLED = 3;
+  // 集合作废 (超时/校验失败)。作废不等于删除账户 (F-05)。
+  SHARD_SET_ABANDONED = 4;
+  reserved 100 to 199;
+}
+
+// 单个分片。分片内容本身已单独密封，明文绝不过网。
+message TemplateShard {
+  string shard_set_id = 1;
+  uint32 shard_index = 2;
+  // 集合总分片数。
+  uint32 shard_count = 3;
+  // 组装门限。缺任一分片都无法还原。
+  uint32 threshold = 4;
+  // 该分片的密文摘要，用于乱序/重复检测。
+  bytes shard_digest = 5;
+  // 单片密封 (Shamir share -> seal)。
+  dsf.storage.v1.SealedBlob sealed_share = 6;
+  bytes shard_nonce = 7;
+  // 采集来源会话，仅审计 (R7)。
+  string source_session_ref = 8;
+  reserved 9 to 28;
+}
+
+message OpenShardSetRequest {
+  dsf.framework.v1.Meta meta = 1;
+  uint32 shard_count = 2;
+  uint32 threshold = 3;
+  // 服务端派生；客户端不得指定 shard_set_id。
+  string pipeline_stage = 4;
+  reserved 5 to 24;
+}
+
+message OpenShardSetResponse {
+  dsf.framework.v1.Meta meta = 1;
+  string shard_set_id = 2;
+  ShardSetState state = 3;
+  // 全部期望分片的摘要占位，服务端下发用于客户端自检。
+  repeated bytes expected_shard_digests = 4;
+  int64 expires_at_unix_ms = 5;
+  reserved 6 to 25;
+}
+
+// 幂等: 同一 (shard_set_id, shard_index, shard_digest) 重复提交必须无副作用。
+message SubmitShardRequest {
+  dsf.framework.v1.Meta meta = 1;
+  TemplateShard shard = 2;
+  reserved 3 to 22;
+}
+
+message SubmitShardResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool accepted = 2;
+  // 已收齐的分片索引。
+  repeated uint32 received_indexes = 3;
+  uint32 received_count = 4;
+  uint32 expected_count = 5;
+  ShardSetState state = 6;
+  dsf.framework.v1.Error error = 7;
+  reserved 8 to 27;
+}
+
+// 只有收齐后才允许组装。组装 = 原子密封 + append (R6)。
+message CompleteShardSetRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string shard_set_id = 2;
+  // 分片齐全且摘要匹配；否则 ERR_SHARD_SET_INCOMPLETE。
+  repeated bytes shard_digests = 3;
+  reserved 4 to 23;
+}
+
+message CompleteShardSetResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ShardSetState state = 2;
+  // 仅当组装并链接成功 (phase -> REGISTER_LINKED)。
+  string account_id = 3;
+  dsf.framework.v1.Error error = 4;
+  reserved 5 to 24;
+}
+
+// ---------------------------------------------------------------------------
+// 唯一性检查 (CR-001 新增, R3)
+// ---------------------------------------------------------------------------
+
+enum UniquenessVerdict {
+  UNIQUENESS_UNKNOWN = 0;
+  // 账本中恰好一条基线条目，无冲突。
+  UNIQUENESS_CONFIRMED = 1;
+  // 存在未决冲突（分区中双写），等待见证仲裁。
+  UNIQUENESS_CONFLICT_PENDING = 2;
+  // 已按 first-witness-wins 仲裁 (ADR-006)。
+  UNIQUENESS_CONFLICT_RESOLVED = 3;
+  // 该 digest 未出现在账本中。此时不得创建账户。
+  UNIQUENESS_ABSENT = 4;
+  reserved 100 to 199;
+}
+
+message UniquenessCheck {
+  // 账本中该 digest 的所有候选条目。
+  repeated uint64 candidate_seqs = 1;
+  uint32 witness_count = 2;
+  uint32 settled_witness_count = 3;  // >= 2 才算 settled
+  // first-witness-wins: 最小 seq 且 settled 的条目为基线。
+  uint64 baseline_seq = 4;
+  UniquenessVerdict verdict = 5;
+  string baseline_account_id = 6;
+  // 只读保证: 检查不产生任何写入，返回的 ledger_version 前后必须相同。
+  uint64 ledger_version_before = 7;
+  uint64 ledger_version_after = 8;
+  reserved 9 to 28;
+}
+
+message CheckUniquenessRequest {
+  dsf.framework.v1.Meta meta = 1;
+  bytes canonical_template_digest = 2;
+  // MUST present (R3)。缺失 -> 拒绝，防止账户存在性探测。
+  dsf.framework.v1.CryptoProof pipeline_proof = 3;
+  reserved 4 to 23;
+}
+
+message CheckUniquenessResponse {
+  dsf.framework.v1.Meta meta = 1;
+  UniquenessCheck check = 2;
+  reserved 3 to 22;
+}
+
+// ---------------------------------------------------------------------------
+// 观测与状态
+// ---------------------------------------------------------------------------
+
+message ReportObservationRequest {
+  dsf.framework.v1.Meta meta = 1;
+  dsf.capture.v1.CaptureFrame frame = 2;
+  dsf.capture.v1.SessionSignal context = 3;
+  reserved 4 to 23;
+}
+
+message ReportObservationResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool accepted = 2;
+  // 服务端提示下一步采什么模态/角度。非模态、纯建议。
+  string hint = 3;
+  reserved 4 to 23;
+}
+
+message GetRegisterStateRequest {
+  dsf.framework.v1.Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message GetRegisterStateResponse {
+  dsf.framework.v1.Meta meta = 1;
+  RegisterState state = 2;
+  reserved 3 to 22;
+}
+
+message WatchRegisterStateRequest {
+  dsf.framework.v1.Meta meta = 1;
+  // 量化步长，防止把流当高频侧信道 (R5)。
+  uint32 progress_quantum = 2;
+  reserved 3 to 22;
+}
+
+message WatchRegisterStateResponse {
+  dsf.framework.v1.Meta meta = 1;
+  RegisterState state = 2;
+  reserved 3 to 22;
+}
+
+message GetAugmentPlanRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string account_id = 2;
+  reserved 3 to 22;
+}
+
+message GetAugmentPlanResponse {
+  dsf.framework.v1.Meta meta = 1;
+  RegisterPhase target_phase = 2;
+  repeated dsf.capture.v1.Modality wanted_modalities = 3;
+  uint32 wanted_sessions = 4;
+  // FROZEN 恒 0: 已链接模板的改善永不要求用户操作。
+  bool modal_required = 5;
+  reserved 6 to 25;
+}
+
+service AutoRegisterService {
+  // 状态
+  rpc GetRegisterState(GetRegisterStateRequest) returns (GetRegisterStateResponse);
+  rpc WatchRegisterState(WatchRegisterStateRequest) returns (stream WatchRegisterStateResponse);
+  rpc ReportObservation(ReportObservationRequest) returns (ReportObservationResponse);
+
+  // 分片提交 (R2)
+  rpc OpenShardSet(OpenShardSetRequest) returns (OpenShardSetResponse);
+  rpc SubmitShard(SubmitShardRequest) returns (SubmitShardResponse);
+  rpc CompleteShardSet(CompleteShardSetRequest) returns (CompleteShardSetResponse);
+
+  // 唯一性检查 (R3, 只读)
+  rpc CheckUniqueness(CheckUniquenessRequest) returns (CheckUniquenessResponse);
+
+  rpc GetAugmentPlan(GetAugmentPlanRequest) returns (GetAugmentPlanResponse);
+  // 缺席即契约: 无 Register / Commit / Promote / Finalize / Link / Unlink
+}

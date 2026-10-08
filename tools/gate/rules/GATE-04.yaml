@@ -1,0 +1,60 @@
+gate: GATE-04
+title: 禁止默认 network-secret 与仓库内密钥材料
+
+# ADR-004 §决策 6 + ADR-006 §6.1 (K_framework 处置)。
+# 无豁免，包括测试、CI、文档示例。
+
+rules:
+  - id: G04-001
+    check: regex_absent
+    files: [network/**, tools/**, proto/**, framework/**, server/**, app/**, core/**]
+    pattern: 'network[-_]?secret\s*[:=]\s*["'']?[A-Za-z0-9+/=_-]{8,}'
+    severity: block
+  - id: G04-002
+    check: regex_absent
+    files: [network/**, tools/**, framework/**]
+    pattern: '(?i)(easytier[^\n]{0,40})secret\s*=\s*[A-Za-z0-9+/=_-]{8,}'
+    severity: block
+  - id: G04-003
+    check: regex_absent
+    files: [tools/contract/fixtures/derivation-spec.md, tools/contract/fixtures/verify-vectors.py]
+    pattern: 'K_framework\s*=\s*(bytes\.fromhex\()?["''][0-9a-fA-F]{32,}'
+    severity: block
+  - id: G04-004
+    check: regex_present
+    files: [tools/contract/fixtures/verify-vectors.py]
+    pattern: 'NON_PRODUCTION'
+    severity: block
+  - id: G04-005
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.secret.default_allowed
+    equals: false
+    severity: block
+  - id: G04-006
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.secret.mode
+    equals: per-deployment
+    severity: block
+  - id: G04-007
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.secret.min_entropy_bytes
+    equals: 32
+    severity: block
+  - id: G04-008
+    check: regex_absent
+    files: [framework/docs/**, framework/freeze/**, network/**, README.md]
+    pattern: '(?i)(secret|token|password|api[_-]?key)\s*[:=]\s*["'']?[A-Za-z0-9+/=_-]{16,}'
+    severity: block
+  - id: G04-009
+    check: regex_absent
+    files: [tools/**, network/**, framework/**, proto/**]
+    pattern: '(?i)\bBEGIN (RSA |EC |OPENSSH )?PRIVATE KEY\b'
+    severity: block
+  - id: G04-010
+    check: run_script
+    script: network/easytier/verify-topology.sh
+    timeout: 120
+    severity: block

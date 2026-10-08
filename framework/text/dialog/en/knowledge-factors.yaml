@@ -1,0 +1,246 @@
+# 知识因子文案库 —— en —— PROJECT-009 / ADR-017
+#
+# 冻结面：**是**（ADR-017 §6）
+# 存放路径：ADR-017 §6 `framework/text/dialog/<locale>/`
+#
+# ## 为什么英文版是**独立撰写**而非翻译
+#
+# ADR-017 R17-C3 与 §理由：
+#   "熵是语言相关性质（某些语言可用更短词表达同一概念）。
+#    沿用 en 的数值会在某语言下防护更弱"
+#   "机器翻译会静默改变熵与泄漏评估——那是安全参数，不是文案属性"
+#
+# 因此本文件：
+#   1. 每个模板的 entropy_bits **独立评估**（不是照抄 zh-CN 的数值）；
+#   2. 条目与 zh-CN **不完全对应** —— 部分问题在英文里会显著更短
+#      （"你们最早一起接触的东西属于哪一类？" -> 英文可压缩到 4 词）；
+#   3. 答案空间全部为 open_set，无暴力枚举面。
+#
+# T1-only 的理由与 zh-CN 版相同（R17-C2：T2 未实测旁听泄漏前不入库）。
+
+version: 1
+frozen_by: PROJECT-009
+adr: ADR-017
+locale: en
+
+# R17-C3：P0 只冻结 zh-CN + en。
+active_locales:
+  - zh-CN
+  - en
+
+# 契约 KnowledgeFactor.entropy_floor_bits 下限（ADR-017 §4）。
+entropy_floor_bits: 12
+
+# R17-C4：缺 locale 模板时跳过该因子，绝不机器翻译。
+missing_locale_fallback: skip_factor
+
+included_factor_classes:
+  - T1
+
+max_templates_per_locale: 24
+
+# ---------------------------------------------------------------------------
+# T1 early shared experience（PROXIMITY_LOW）
+# ---------------------------------------------------------------------------
+#
+# entropy_bits 独立评估：英文的问题通常需要更长的措辞才能覆盖同等
+# 答案空间，因此部分条目比中文版**低**（更保守），而非照抄。
+#
+templates:
+  - template_id: t1_shared_first_experience_type
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 14
+    answer_space: open_set
+    template_version: 1
+    text: "Thinking about the first thing you two did together, what kind of activity would you say it was?"
+
+  - template_id: t1_shared_history_period
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "At roughly what stage of life were you when the two of you first got to know each other?"
+
+  - template_id: t1_shared_setting_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 14
+    answer_space: open_set
+    template_version: 1
+    text: "Describe the sort of place where you first spent meaningful time together."
+
+  - template_id: t1_shared_activity_category
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 14
+    answer_space: open_set
+    template_version: 1
+    text: "What general category would you put that early shared activity into?"
+
+  - template_id: t1_shared_transition_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "What sort of change marked the biggest shift in how the two of you related?"
+
+  - template_id: t1_shared_place_category
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "What kind of places did you used to turn up at together most often?"
+
+  - template_id: t1_shared_season_period
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "Which part of the year did most of that shared history fall into?"
+
+  - template_id: t1_shared_group_size
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "About how many people were usually involved when you two did things together?"
+
+  - template_id: t1_shared_communication_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "How did the two of you first end up getting in touch with each other?"
+
+  - template_id: t1_shared_environment_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "What sort of environment were you usually in when you spent time together?"
+
+  - template_id: t1_shared_timing_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "How would you describe the usual rhythm of doing things together?"
+
+  - template_id: t1_shared_learning_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "What general kind of subject were you two both learning about early on?"
+
+  - template_id: t1_shared_weather_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "What sort of weather conditions did most of those shared memories happen under?"
+
+  - template_id: t1_shared_transport_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "What kind of transport did you usually rely on when you met up?"
+
+  - template_id: t1_shared_occasion_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "What sort of occasion was the first one you both attended together?"
+
+  - template_id: t1_shared_hobby_family
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "Which broad family of interests would you say you had in common back then?"
+
+  - template_id: t1_shared_problem_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "What general sort of difficulty were you two dealing with when you first worked together?"
+
+  - template_id: t1_shared_media_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "What broad category of media or material did you first come across together?"
+
+  - template_id: t1_shared_distance_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "How would you describe how close you were to each other at that time?"
+
+  - template_id: t1_shared_rhythm_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "How often would you say the two of you were doing things together?"
+
+  - template_id: t1_shared_role_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "During that shared period, what sort of roles did each of you tend to take?"
+
+  - template_id: t1_shared_goal_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "What general sort of goal were you both working towards at the start?"

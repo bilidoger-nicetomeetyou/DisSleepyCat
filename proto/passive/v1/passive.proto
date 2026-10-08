@@ -1,0 +1,314 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A12 passive.proto — 无感触发、后台识别
+//
+// 依据: ADR-009 (L0 无账户可用，账户非门槛) / ADR-008 (渐进式无感) / ADR-001 (前端采集)
+//
+// 冻结要点:
+//   S1  无打扰。本契约不存在任何抢占 UI、锁屏、强提醒的 RPC。
+//       契约中也不存在名字暗示"打断"的字段。这是有意的。
+//   S2  最小且有界。采样预算由服务端设定；客户端只能更少。
+//   S3  默认非身份。原始信号以粗粒度上下文描述。任何成为生物材料的东西
+//       走 capture.proto / auto_register.proto，从而继承其加密与质量规则。
+//   S4  账户无关。全部能力在 ACCOUNT_ABSENT 下工作。
+//   S5  唯一常驻指示是"活动指示点"（用户可见的被动指示）。
+//   S6  无感触发 (CR-001 新增): PassiveTrigger 由服务端 arm，由服务端触发。
+//       客户端只能 TripPassiveSignal 上报观测，不能决定是否触发。
+//       每个触发带 cooldown，避免反复触发形成打扰或侧信道。
+//   S7  后台识别 (CR-001 新增): BackgroundIdentification 显式声明工作模式、
+//       前台服务类型要求、电池/热策略与 doze 容忍度。
+//       逻辑仍在服务端节点，前端只做采集与呈现 (ADR-001)。
+
+syntax = "proto3";
+
+package dsf.passive.v1;
+
+import "framework/v1/framework.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.passive.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/passive/v1;passivev1";
+
+enum PassiveModality {
+  PASSIVE_UNKNOWN = 0;
+  // 仅在场/运动，不含图像。
+  PASSIVE_MOTION_PRESENCE = 1;
+  // 仅声学场景: 噪声底、有人说话。绝不含语音内容。
+  PASSIVE_AUDIO_CONTEXT = 2;
+  // 前台应用/窗口类别，设备侧粗化。
+  PASSIVE_APP_FOCUS = 3;
+  PASSIVE_INTERACTION = 4;
+  // 10.144.144.0/24 内链路质量，供管道降级决策。
+  PASSIVE_LINK_STATE = 5;
+  reserved 100 to 199;
+}
+
+enum PresenceState {
+  PRESENCE_UNKNOWN = 0;
+  PRESENCE_NOBODY = 1;
+  PRESENCE_SOMEONE = 2;
+  // 有人但置信度低。可能是静帧或打印照片 -> 触发活体，不作身份判断。
+  PRESENCE_UNCERTAIN = 3;
+  reserved 100 to 199;
+}
+
+message PassivePolicy {
+  repeated PassiveModality modalities = 1;
+  // 服务端上限。客户端 MUST NOT 超出 (S2)。
+  uint32 max_sample_interval_ms = 2;
+  uint32 max_samples_per_minute = 3;
+  // 设备侧传输前粗化步长 (S3)。
+  uint32 coarsening_quantum = 4;
+  uint64 policy_version = 5;
+  bytes policy_signature = 6;
+  reserved 7 to 26;
+}
+
+message PassiveSample {
+  uint64 sample_seq = 1;
+  PassiveModality modality = 2;
+  int64 sampled_at_unix_ms = 3;
+  // 仅枚举化粗粒度 token。无自由字符串、无原始音频、无图像。
+  repeated string coarse_tokens = 4;
+  map<string, int64> coarse_metrics = 5;
+  dsf.framework.v1.Meta meta = 6;
+  reserved 7 to 26;
+}
+
+message PresenceEstimate {
+  PresenceState state = 1;
+  float confidence = 2;
+  // true => 视作可能的呈现攻击，要求活体。不影响身份判断。
+  bool needs_liveness = 3;
+  int64 estimated_at_unix_ms = 4;
+  reserved 5 to 24;
+}
+
+// ---------------------------------------------------------------------------
+// 无感触发 (CR-001 新增, S6)
+// ---------------------------------------------------------------------------
+
+enum TriggerKind {
+  TRIGGER_KIND_UNKNOWN = 0;
+  // 有人在场且达到置信度。
+  TRIGGER_KIND_PRESENCE = 1;
+  // 场景需要识别（例如用户进入高保障区域）。
+  TRIGGER_KIND_CONTEXT = 2;
+  // 链路恢复，可补齐管道。
+  TRIGGER_KIND_LINK_RECOVERY = 3;
+  reserved 100 to 199;
+  // 永久保留: TRIGGER_KIND_ALERT / TRIGGER_KIND_INTERRUPT / TRIGGER_KIND_NOTIFY
+}
+
+enum ArmState {
+  ARM_UNKNOWN = 0;
+  // 服务端已装载触发器，等待条件满足。
+  ARMED = 1;
+  // 冷却中。
+  ARM_COOLDOWN = 2;
+  // 条件满足，已触发。
+  ARM_TRIGGERED = 3;
+  // 被撤销（前提条件消失）。
+  ARM_DISARMED = 4;
+  reserved 100 to 199;
+}
+
+message PassiveTrigger {
+  string trigger_id = 1;
+  TriggerKind kind = 2;
+  float confidence_threshold = 3;
+  // 两次触发之间的最短间隔 (ms)。防止反复触发形成打扰/侧信道 (S6)。
+  uint32 cooldown_ms = 4;
+  ArmState state = 5;
+  // 触发时可用的 modality（客户端不得超出）。
+  repeated PassiveModality modalities = 6;
+  // FROZEN 恒 true: 触发不打断用户。
+  bool non_disruptive = 7;
+  // FROZEN 恒 false: 触发不要求任何模态确认。
+  bool requires_modal_ack = 8;
+  int64 last_triggered_at_unix_ms = 9;
+  reserved 10 to 29;
+}
+
+message ArmPassiveTriggerRequest {
+  dsf.framework.v1.Meta meta = 1;
+  PassiveTrigger trigger = 2;
+  reserved 3 to 22;
+}
+
+message ArmPassiveTriggerResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ArmState state = 2;
+  string trigger_id = 3;
+  reserved 4 to 23;
+}
+
+message DisarmPassiveTriggerRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string trigger_id = 2;
+  string reason = 3;
+  reserved 4 to 23;
+}
+
+message DisarmPassiveTriggerResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ArmState state = 2;
+  reserved 3 to 22;
+}
+
+// 客户端只上报观测，不决定触发。
+message TripPassiveSignalRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string trigger_id = 2;
+  // 触发被服务端抑制（例如用户已离开）。良性。
+  bool suppressed = 3;
+  reserved 4 to 23;
+}
+
+message TripPassiveSignalResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool accepted = 2;
+  // 服务端指示本次采集是否被采纳。
+  bool triggered = 3;
+  reserved 4 to 23;
+}
+
+// ---------------------------------------------------------------------------
+// 后台识别 (CR-001 新增, S7)
+// ---------------------------------------------------------------------------
+
+enum WorkMode {
+  WORK_MODE_UNKNOWN = 0;
+  // 前台服务持续。唯一允许在无账户下工作的模式。
+  WORK_MODE_FOREGROUND_SERVICE = 1;
+  // 仅在系统允许的空闲窗口 (doze 白名单内短窗)。
+  WORK_MODE_IDLE_ONLY = 2;
+  reserved 100 to 199;
+}
+
+message BackgroundIdentification {
+  WorkMode work_mode = 1;
+  // Android 前台服务类型。ADR-001 允许前端拥有前台服务。
+  string foreground_service_type = 2;
+  // 电池/热策略。降级由服务端决定，客户端只执行。
+  uint32 max_cpu_percent = 3;
+  uint32 max_duration_minutes_per_hour = 4;
+  // 链路劣化时的降级阈值。
+  float link_degraded_threshold = 5;
+  // doze 容忍度：允许多长时间被系统挂起后继续。
+  uint32 doze_tolerance_minutes = 6;
+  // 识别决策仍发生在服务端节点 (S7)。此处仅为采集预算。
+  bool logic_remains_server_side = 7;
+  reserved 8 to 27;
+}
+
+message ConfigureBackgroundIdentificationRequest {
+  dsf.framework.v1.Meta meta = 1;
+  BackgroundIdentification config = 2;
+  reserved 3 to 22;
+}
+
+message ConfigureBackgroundIdentificationResponse {
+  dsf.framework.v1.Meta meta = 1;
+  // 服务端可授予严格少于请求 (S2)。
+  BackgroundIdentification effective_config = 2;
+  bool granted_less = 3;
+  // 永久指示点状态 (S5)。用户始终可见。
+  bool activity_indicator_visible = 4;
+  reserved 5 to 24;
+}
+
+message GetBackgroundBudgetRequest {
+  dsf.framework.v1.Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message GetBackgroundBudgetResponse {
+  dsf.framework.v1.Meta meta = 1;
+  BackgroundIdentification budget = 2;
+  reserved 3 to 22;
+}
+
+// ---------------------------------------------------------------------------
+// 采样与行为特征
+// ---------------------------------------------------------------------------
+
+message ConfigurePassiveRequest {
+  dsf.framework.v1.Meta meta = 1;
+  PassivePolicy requested_policy = 2;
+  reserved 3 to 22;
+}
+
+message ConfigurePassiveResponse {
+  dsf.framework.v1.Meta meta = 1;
+  PassivePolicy effective_policy = 2;
+  bool granted_less = 3;
+  reserved 4 to 23;
+}
+
+message StreamPassiveRequest {
+  dsf.framework.v1.Meta meta = 1;
+  repeated PassiveSample samples = 2;
+  reserved 3 to 22;
+}
+
+message StreamPassiveResponse {
+  dsf.framework.v1.Meta meta = 1;
+  uint64 acked_through_seq = 2;
+  // 纯建议性提示，例如传感器降频。不得携带中断语义。
+  string policy_notice = 3;
+  reserved 4 to 23;
+}
+
+message GetPresenceRequest {
+  dsf.framework.v1.Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message GetPresenceResponse {
+  dsf.framework.v1.Meta meta = 1;
+  PresenceEstimate presence = 2;
+  // 是否贡献于注册质量评估。绝不携带身份信息。
+  bool contributes_to_registration = 3;
+  reserved 4 to 23;
+}
+
+// 设备侧派生的交互特征摘要。作为对话交叉验证的 FACTOR_BEHAVIOR。
+message BehaviorFeature {
+  bytes feature_digest = 1;
+  uint32 sample_count = 2;
+  int64 window_start_unix_ms = 3;
+  int64 window_end_unix_ms = 4;
+  reserved 5 to 24;
+}
+
+message ReportBehaviorFeatureRequest {
+  dsf.framework.v1.Meta meta = 1;
+  BehaviorFeature feature = 2;
+  reserved 3 to 22;
+}
+
+message ReportBehaviorFeatureResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool accepted = 2;
+  string session_hint = 3;
+  reserved 4 to 23;
+}
+
+service PassiveService {
+  rpc ConfigurePassive(ConfigurePassiveRequest) returns (ConfigurePassiveResponse);
+  rpc StreamPassive(stream StreamPassiveRequest) returns (stream StreamPassiveResponse);
+  rpc GetPresence(GetPresenceRequest) returns (GetPresenceResponse);
+  rpc ReportBehaviorFeature(ReportBehaviorFeatureRequest) returns (ReportBehaviorFeatureResponse);
+
+  // 无感触发 (S6)
+  rpc ArmPassiveTrigger(ArmPassiveTriggerRequest) returns (ArmPassiveTriggerResponse);
+  rpc DisarmPassiveTrigger(DisarmPassiveTriggerRequest) returns (DisarmPassiveTriggerResponse);
+  rpc TripPassiveSignal(TripPassiveSignalRequest) returns (TripPassiveSignalResponse);
+
+  // 后台识别 (S7)
+  rpc ConfigureBackgroundIdentification(ConfigureBackgroundIdentificationRequest) returns (ConfigureBackgroundIdentificationResponse);
+  rpc GetBackgroundBudget(GetBackgroundBudgetRequest) returns (GetBackgroundBudgetResponse);
+
+  // 缺席即契约 (S1):
+  //   无 Notify / Interrupt / Lock / ShowOverlay / PresentModal / ForceForeground
+}

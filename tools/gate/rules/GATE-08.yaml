@@ -1,0 +1,129 @@
+gate: GATE-08
+title: 节点能力唯一所有权、无角色偏置
+
+# ADR-003 (P1/P2/P3)。严格对等 + 能力驱动 + witness 仲裁，禁 LWW。
+
+rules:
+  # --- 唯一所有权仲裁 ---
+  - id: G08-001
+    check: constant_present
+    files: [proto/node_capability/v1/node_capability.proto]
+    literal: 'DISPOSITION_CONFLICT = 3;'
+    severity: block
+  - id: G08-002
+    check: constant_present
+    files: [proto/node_capability/v1/node_capability.proto]
+    literal: 'string current_owner_node_id = 3;'
+    severity: block
+  - id: G08-003
+    check: proto_enum_value_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    value: DISPOSITION_FORCED
+    severity: block
+  - id: G08-004
+    check: proto_enum_value_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    value: DISPOSITION_OVERRIDE
+    severity: block
+  - id: G08-005
+    check: proto_rpc_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    rpc: SetCapabilityOwner
+    severity: block
+  - id: G08-006
+    check: field_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    message: RegisterCapabilitiesRequest
+    field: force
+    severity: block
+
+  # --- 无角色偏置 (P1) ---
+  - id: G08-010
+    check: proto_enum_value_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    value: ROLE_MASTER
+    severity: block
+  - id: G08-011
+    check: proto_enum_value_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    value: ROLE_PRIMARY
+    severity: block
+  - id: G08-012
+    check: proto_enum_value_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    value: ROLE_ADMIN
+    severity: block
+  - id: G08-013
+    check: proto_enum_value_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    value: ROLE_LEADER
+    severity: block
+  - id: G08-014
+    check: proto_enum_value_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    value: ROLE_ROOT
+    severity: block
+  - id: G08-015
+    check: proto_rpc_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    rpc: ElectLeader
+    severity: block
+  - id: G08-016
+    check: proto_rpc_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    rpc: PromoteNode
+    severity: block
+  - id: G08-017
+    check: regex_absent
+    files: [server/**, app/**, core/**]
+    pattern: '(?i)\b(isMaster|isPrimary|isLeader|isAdmin|masterNode|leaderElection)\b'
+    severity: block
+
+  # --- 能力驱动而非身份驱动 (P2) ---
+  - id: G08-020
+    check: regex_absent
+    files: [server/**, app/**, core/**]
+    pattern: '(?i)(if|when|==)\s*\(?\s*node_id\s*==\s*["'']'
+    severity: block
+  - id: G08-021
+    check: regex_absent
+    files: [server/**, app/**, core/**]
+    pattern: '(?i)virtual_ipv4\s*==\s*["'']10\.144\.144\.'
+    severity: block
+
+  # --- 声明不等于事实 (P4) ---
+  - id: G08-030
+    check: constant_present
+    files: [proto/node_capability/v1/node_capability.proto]
+    literal: 'bool verified = 8;'
+    severity: block
+  - id: G08-031
+    check: constant_present
+    files: [proto/node_capability/v1/node_capability.proto]
+    literal: 'DISPOSITION_REJECTED_UNVERIFIED = 4;'
+    severity: block
+  - id: G08-032
+    check: field_absent
+    files: [proto/node_capability/v1/node_capability.proto]
+    message: NodeCapability
+    field: trusted
+    severity: block
+
+  # --- 租约防幽灵 owner (P5) ---
+  - id: G08-040
+    check: constant_present
+    files: [proto/node_capability/v1/node_capability.proto]
+    literal: 'int64 lease_expires_at_unix_ms = 11;'
+    severity: block
+
+  # --- 反熵不覆盖 (P6) ---
+  - id: G08-050
+    check: message_present
+    files: [proto/node_capability/v1/node_capability.proto]
+    message: DigestVector
+    severity: block
+  - id: G08-051
+    check: proto_rpc_present
+    files: [proto/node_capability/v1/node_capability.proto]
+    rpc: AntiEntropy
+    severity: block

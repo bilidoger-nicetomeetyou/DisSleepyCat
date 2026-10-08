@@ -1,0 +1,98 @@
+# PROJECT-001 / 冻结校验规则（C2）
+#
+# 被 tools/freeze/verify-freeze.sh 与 GATE-12 执行。
+# 规则的唯一权威源就是本文件 + framework/freeze/FROZEN-FRAMEWORK.yaml。
+# 变更本文件属冻结面变更。
+
+rules_version: 1
+frozen_by: PROJECT-001
+lockfile: framework/freeze/freeze.lock
+lockfile_format: "<sha256>  <relative-path>"
+
+# --- 必须被 freeze.lock 覆盖的范围 ---------------------------------------
+coverage:
+  # glob -> 为什么必须被冻结
+  globs:
+    - glob: proto/*/v1/*.proto
+      reason: 接口契约本体。R1/R2/R3 全部由此承载。
+    - glob: framework/docs/adr/ADR-*.md
+      reason: ADR 是决策的唯一权威来源。
+    - glob: tools/gate/rules/GATE-*.yaml
+      reason: 规则本身必须在冻结区，否则规则可被静默改写。
+    - glob: tools/contract/rules/*.yaml
+      reason: 契约规则与缺席即契约清单。
+    - glob: tools/contract/fixtures/*.json
+      reason: R-10 测试向量不可被静默改写。
+  files:
+    - path: framework/freeze/FROZEN-FRAMEWORK.yaml
+      reason: 冻结轴 / 可扩展轴的机器可读声明。
+    - path: network/easytier/easytier.frozen.params.yaml
+      reason: 网络参数唯一权威源 (F-10/F-11)。
+    - path: tools/contract/fixtures/derivation-spec.md
+      reason: 派生函数规范。account_id 派生的唯一权威定义。
+    - path: tools/contract/buf.gen.yaml
+      reason: 生成目标语言与路径 (B3)。
+    - path: buf.yaml
+      reason: buf workspace / lint / breaking 策略。
+    - path: framework/freeze/CHANGELOG-frozen.md
+      reason: 冻结变更记录，缺它则变更无法追溯。
+    - path: framework/freeze/R-10-STATUS.yaml
+      reason: R-10 状态棘轮。把"未闭环"变成可执行断言，防止静默放行 PROJECT-008。
+    - path: framework/freeze/R-07-STATUS.yaml
+      reason: R-07 状态棘轮。同上，精确到 PROJECT-008 的 8b 段。
+
+# --- 工具链版本冻结（B1/B2）-------------------------------------------------
+toolchain:
+  protoc:
+    version_string: "libprotoc 36.2"
+    role: 契约编译与描述符集生成
+    upgrade_requires: FROZEN-CHANGE + ARCH
+  buf:
+    version_string: "1.73.0"
+    role: lint / breaking / (未来) generate
+    upgrade_requires: FROZEN-CHANGE + ARCH
+  note: 二进制本身的 sha256 记录在 freeze.lock 的 toolchain 段（人工校验，
+        不参与自动比对，因为不同平台二进制不同）。
+
+# --- 校验语义 ---------------------------------------------------------------
+checks:
+  - id: FZ-001
+    name: all_locked_files_exist
+    statement: freeze.lock 中的每个路径都必须存在
+    failure: fail
+  - id: FZ-002
+    name: all_locked_digests_match
+    statement: 每个冻结文件的 sha256 必须与 freeze.lock 一致
+    failure: fail
+  - id: FZ-003
+    name: coverage_complete
+    statement: coverage 中列出的每个 glob/file 都必须被 freeze.lock 覆盖
+    failure: fail
+  - id: FZ-004
+    name: lockfile_self_describing
+    statement: freeze.lock 头部必须带 PROJECT 标识与变更路径说明
+    failure: fail
+  - id: FZ-005
+    name: changelog_present
+    statement: framework/freeze/CHANGELOG-frozen.md 必须存在并记录当前 CR 编号
+    failure: fail
+  - id: FZ-006
+    name: fail_closed
+    statement: 解析失败、条目为 0、工具缺失一律 fail，不允许静默通过
+    failure: fail
+
+# --- 变更流程 ---------------------------------------------------------------
+change_process:
+  - step: 附 FROZEN-CHANGE 记录到 framework/freeze/CHANGELOG-frozen.md
+  - step: 说明改动的冻结 ID（F-01..F-20 / R1..R8）、语义差异、影响面、迁移窗口
+  - step: 声明是否触及"缺席即契约"
+  - step: ARCH + SEC 双签（涉 F-01..F-19）；仅 ARCH（其余）
+  - step: ./tools/freeze/refresh-lock.sh
+  - step: ./tools/gate/gate.sh 全通过
+
+# --- 禁止 -------------------------------------------------------------------
+forbidden:
+  - 直接编辑 freeze.lock 中的哈希值（必须经 refresh-lock.sh）
+  - 在门禁中加入针对冻结文件的豁免
+  - 用 --skip / --force 类参数绕过校验
+  - 删除失败项而不是修复被检查的对象

@@ -1,0 +1,205 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A6 account_state.proto — 账户状态机、状态推送
+//
+// 依据: ADR-006 (F-05 不可撤销) / ADR-009 (账户非门槛, F-17)
+//
+// 冻结要点:
+//   S1  状态机中不存在 REVOKED / DELETED。枚举 100-199 永久保留。
+//       账户只能"关联变弱"（DEGRADED / 副本落后），不能被取消 (F-05)。
+//   S2  合法相变表在下方显式冻结；非法相变一律拒绝并记审计。
+//   S3  硬件不参与任何相变的判定。node_id 仅为审计 (F-07)。
+//   S4  EvaluateRequirement 永不返回阻断结论。无 OUTCOME_BLOCKED (F-17)。
+//   S5  提示仅 chip / banner / inline_status 三种非模态表面 (F-16)。
+//   S6  状态推送为合并增量，带 state_version 供客户端丢弃陈旧更新。
+
+syntax = "proto3";
+
+package dsf.account_state.v1;
+
+import "framework/v1/framework.proto";
+// CR-002: 不再 import module.proto。AccountReq 已上移至 framework.proto，
+// 以打断 account_state -> module -> account_state 的导入环。
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.account_state.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/account_state/v1;account_statev1";
+
+enum AccountState {
+  ACCOUNT_UNKNOWN = 0;
+  // 账本中从未出现过本节点可达的关联。
+  ACCOUNT_ABSENT = 1;
+  // 候选模板形成中。全部模块按降级运行。
+  ACCOUNT_PROVISIONAL = 2;
+  // 正典状态: 模板已链接，账户可用。L0/L1/L2 可用。
+  ACCOUNT_READY = 3;
+  // 模板存在但低于完整使用门槛。L2 不可用，L0/L1 仍可用 (ADR-009)。
+  ACCOUNT_DEGRADED = 4;
+  // 本节点副本与见证方不一致，对账中。
+  // 明确不是面向用户的错误状态 (ADR-003 最终一致性)。
+  ACCOUNT_RECONCILING = 5;
+  // ADR-014: 数据主密钥已销毁，内容不可解密；账本骨架与 account_id 保留。
+  // 这是去标识化出口，不是删除 (F-05)。
+  ACCOUNT_DEIDENTIFIED = 6;
+  reserved 100 to 199;
+  // 永久保留: ACCOUNT_REVOKED / ACCOUNT_DELETED / ACCOUNT_CLOSED / ACCOUNT_PURGED
+}
+
+// 冻结相变表 (服务端强制, S2):
+//   合法:
+//     ABSENT        -> PROVISIONAL
+//     PROVISIONAL   -> READY | DEGRADED | ABSENT (质量回退, 正常)
+//     READY         -> DEGRADED | RECONCILING | DEIDENTIFIED
+//     DEGRADED      -> READY | RECONCILING | DEIDENTIFIED | PROVISIONAL
+//     RECONCILING   -> READY | DEGRADED | ABSENT
+//     任意          -> DEIDENTIFIED   (ADR-014 唯一终态出口)
+//   禁止:
+//     READY        -> ABSENT        (F-05 账户不可撤销)
+//     DEIDENTIFIED -> 任何非终态     (F-05)
+//     任意         -> REVOKED/DELETED (枚举不存在)
+
+enum StateTransitionCause {
+  CAUSE_UNKNOWN = 0;
+  CAUSE_TEMPLATE_LINKED = 1;
+  CAUSE_QUALITY_FALLEN = 2;
+  CAUSE_RECOVERY_RECOVERED = 3;
+  CAUSE_WITNESS_CONFLICT = 4;
+  CAUSE_REPLICA_CAUGHT_UP = 5;
+  CAUSE_AUGMENT_IMPROVED = 6;
+  CAUSE_DEIDENTIFICATION = 7;      // ADR-014
+  reserved 100 to 199;
+}
+
+message StateTransition {
+  AccountState from = 1;
+  AccountState to = 2;
+  StateTransitionCause cause = 3;
+  int64 at_unix_ms = 4;
+  uint64 state_version = 5;
+  reserved 6 to 25;
+}
+
+enum RequirementOutcome {
+  OUTCOME_UNKNOWN = 0;
+  OUTCOME_ALLOWED = 1;
+  OUTCOME_DEGRADED = 2;
+  OUTCOME_PENDING_ACCOUNT = 3;
+  OUTCOME_PENDING_VERIFICATION = 4;
+  // 模块自身前置条件缺失（传感器、依赖模块）。非账户问题。
+  OUTCOME_PREREQUISITE_MISSING = 5;
+  reserved 100 to 199;
+  // 永久保留: OUTCOME_BLOCKED / OUTCOME_DENIED / OUTCOME_FORBIDDEN
+  // 只要该枚举存在, 就存在"把用户挡住"的路径。类型层面禁止 (S4)。
+}
+
+enum HintSeverity {
+  HINT_NONE = 0;
+  // 状态 chip。可永久忽略。
+  HINT_PASSIVE = 1;
+  // 非阻塞横幅，自动消失。
+  HINT_TRANSIENT = 2;
+  reserved 100 to 199;
+  // 永久保留: HINT_BLOCKING / HINT_CRITICAL / HINT_MODAL
+}
+
+enum HintSurface {
+  HINT_SURFACE_UNKNOWN = 0;
+  // FROZEN 白名单 (S5)。任何模态表面不在此枚举内，门禁断言其不存在。
+  HINT_SURFACE_CHIP = 1;
+  HINT_SURFACE_BANNER = 2;
+  HINT_SURFACE_INLINE_STATUS = 3;
+  reserved 100 to 199;
+  // 永久保留: HINT_SURFACE_DIALOG / _ALERT / _FULLSCREEN / _SYSTEM_OVERLAY
+}
+
+message Reason {
+  // 稳定机器码。客户端 MUST NOT 自行拼装文案。
+  string code = 1;
+  // 指向冻结文案库。
+  string localized_template_id = 2;
+  map<string, string> params = 3;
+  reserved 4 to 23;
+}
+
+message ModalityHint {
+  // FROZEN 枚举化，不得为自由字符串 (S5)。
+  HintSurface surface = 1;
+  HintSeverity severity = 2;
+  Reason reason = 3;
+  // ms。0 = sticky 直到状态变化。永不阻断输入。
+  uint32 auto_dismiss_ms = 4;
+  // 可选深化路径。用户可永久忽略且不损失任何东西。
+  string optional_action_id = 5;
+  reserved 6 to 25;
+}
+
+message AccountStateSnapshot {
+  AccountState state = 1;
+  // 仅当曾发生过关联。
+  string account_id = 2;
+  int64 updated_at_unix_ms = 3;
+  repeated Reason reasons = 4;
+  // 0..1，进度提示。供 chip 使用，不得用于模态。
+  float readiness_progress = 5;
+  bytes snapshot_signature = 6;
+  // 客户端 MUST 丢弃 state_version 更旧的更新 (S6)。
+  uint64 state_version = 7;
+  // 仅审计 (S3)。绝不参与相变判定。
+  string last_transition_node_id = 8;
+  reserved 9 to 28;
+}
+
+message EvaluateRequirementRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string module_id = 2;
+  // CR-002: AccountReq 定义在 framework.proto (分级刻度是框架级冻结轴)。
+  dsf.framework.v1.AccountReq declared_req = 3;
+  // 模块上报的用户意图，让框架选干扰最小的充分状态。
+  string entry_point = 4;
+  reserved 5 to 24;
+}
+
+message EvaluateRequirementResponse {
+  dsf.framework.v1.Meta meta = 1;
+  RequirementOutcome outcome = 2;
+  AccountStateSnapshot state = 3;
+  // 至多一个非模态提示。
+  ModalityHint hint = 4;
+  // 框架自行重评间隔。客户端不需也不得自行轮询催促。
+  uint32 retry_after_ms = 5;
+  dsf.framework.v1.Error error = 6;
+  reserved 7 to 26;
+}
+
+message GetAccountStateRequest {
+  dsf.framework.v1.Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message GetAccountStateResponse {
+  dsf.framework.v1.Meta meta = 1;
+  AccountStateSnapshot state = 2;
+  reserved 3 to 22;
+}
+
+message WatchAccountStateRequest {
+  dsf.framework.v1.Meta meta = 1;
+  // 合并间隔，防高频侧信道。
+  uint32 coalesce_ms = 2;
+  reserved 3 to 22;
+}
+
+message WatchAccountStateResponse {
+  dsf.framework.v1.Meta meta = 1;
+  AccountStateSnapshot state = 2;
+  reserved 3 to 22;
+}
+
+service AccountStateService {
+  rpc GetAccountState(GetAccountStateRequest) returns (GetAccountStateResponse);
+  // 状态推送 (CR-001 新增: 显式订阅式推送)
+  rpc WatchAccountState(WatchAccountStateRequest) returns (stream WatchAccountStateResponse);
+  // ADR-009 唯一判定点。模块自身不实现任何账户状态判定。
+  rpc EvaluateRequirement(EvaluateRequirementRequest) returns (EvaluateRequirementResponse);
+  // 缺席即契约: 无 SetState / ForceState / SetAccountState / MarkAccountReady
+  //   客户端永远不得写入账户状态 (S3)
+}

@@ -1,0 +1,445 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A11 storage.proto — Shamir 分片、读写、定位、反熵
+//
+// 依据: ADR-005 (模板加密/不可撤销) F-19 / ADR-006 (分布式保存) / ADR-003 (副本与见证)
+//
+// 冻结要点:
+//   T1  APPEND ONLY。无 update / delete / truncate / tombstone / compact。
+//       账本语义不可由后端实现"优化"掉。
+//   T2  加密静态存储，密封至 TEE。DEK 加密数据 -> KEK 包裹 DEK -> KEK 绑定
+//       设备 TEE 密钥，永不可导出。
+//   T3  见证结算。settled 需要 >= 2 个不同节点凭证签名。未结算条目仅为
+//       建议性，读取方不得据此做不可逆决策。
+//   T4  哈希链 + Merkle。副本分歧是可证明的，而不只是"感觉不对"。
+//   T5  无静默写入。每次写入必须带 WriteAuthorization（trace_id + 策略引擎
+//       签发令牌 + 签名 + 有效期）。没有"客户端一句话就写账本"的路径。
+//   T6  SHAMIR 分片顺序 (CR-001 新增, 关键安全决策):
+//         明文 -> 分片(Shamir) -> 每片单独密封 -> 各片分发到不同节点
+//       约束: 单个分片永不可解；单节点永远无法独立还原；分片明文永不过网；
+//       组装只在单个持有节点的 TEE 内、在授权达成后进行。
+//       反向顺序 (先密封后分片) 被拒绝: 那只会把同一密块拆开，
+//       不提供任何"单节点不可解"的增益，却扩大了明文接触面。
+//   T7  定位 (CR-001 新增): ShardLocator 只暴露"谁持有哪一片"的摘要信息，
+//       不暴露分片内容。定位记录本身可审计。
+//   T8  反熵 (CR-001 新增): AntiEntropy 只交换摘要与 Merkle 提示，
+//       不交换明文内容；修复方向是"补齐缺失"，不是"覆盖分歧"。
+
+syntax = "proto3";
+
+package dsf.storage.v1;
+
+import "framework/v1/framework.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.storage.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/storage/v1;storagev1";
+
+enum StoreClass {
+  STORE_UNKNOWN = 0;
+  STORE_TEMPLATE = 1;
+  STORE_ACCOUNT_LEDGER = 2;
+  STORE_NODE_CREDENTIAL = 3;          // 永不存私钥
+  STORE_DIALOG_EVIDENCE = 4;
+  STORE_MODULE = 5;
+  STORE_REGISTRY = 6;
+  STORE_SHARD_SET = 7;                // CR-001: Shamir 分片集合元数据
+  STORE_SHARD_BODY = 8;               // CR-001: 单个已密封分片
+  reserved 100 to 199;
+}
+
+// T5: 写入授权。没有它，写入路径不存在。
+message WriteAuthorization {
+  // 必填，来自管道阶段 (ADR-002)。
+  string trace_id = 1;
+  // 由框架策略引擎签发，绝不由客户端提供。
+  bytes authorization_token = 2;
+  dsf.framework.v1.CryptoProof proof = 3;
+  int64 issued_at_unix_ms = 4;
+  int64 expires_at_unix_ms = 5;
+  // 授权范围。写账户账本需要 STORE_ACCOUNT_LEDGER 之外的额外 scope，
+  // 由策略引擎判定，模块不得自行扩权 (ADR-010 M6)。
+  repeated string scopes = 6;
+  reserved 7 to 26;
+}
+
+// T2: 密封块。
+message SealedBlob {
+  StoreClass store_class = 1;
+  // FROZEN: "AES-256-GCM" | "XChaCha20-Poly1305"
+  string seal_alg = 2;
+  // 被 TEE 绑定的 KEK 包裹的数据密钥 (T2)。
+  bytes wrapped_dek = 3;
+  bytes dek_nonce = 4;
+  bytes blob_nonce = 5;
+  bytes ciphertext = 6;
+  // AAD 绑定 (store_class, owner, seq)，防止密块被重新贴标签。
+  bytes aad = 7;
+  // BLAKE3 或 SHA-256 over ciphertext。
+  bytes ciphertext_digest = 8;
+  reserved 9 to 28;
+}
+
+message LedgerEntry {
+  StoreClass store_class = 1;
+  string ledger_key = 2;
+  uint64 seq = 3;
+  bytes entry_digest = 4;
+  bytes prev_entry_digest = 5;
+  SealedBlob payload = 6;
+  // T3: >= 2 个不同节点凭证。
+  repeated dsf.framework.v1.CryptoProof witnesses = 7;
+  WriteAuthorization authorization = 8;  // T5
+  int64 written_at_unix_ms = 9;
+  reserved 10 to 29;
+}
+
+// ---------------------------------------------------------------------------
+// 读写 (T1)
+// ---------------------------------------------------------------------------
+
+message AppendRequest {
+  dsf.framework.v1.Meta meta = 1;
+  LedgerEntry entry = 2;
+  reserved 3 to 22;
+}
+
+message AppendResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool appended = 2;
+  bool settled = 3;  // T3
+  dsf.framework.v1.ErrorCode rejection = 4;  // 如 ERR_STORAGE_APPEND_ONLY_VIOLATION
+  uint64 ledger_version = 5;
+  reserved 6 to 25;
+}
+
+message ReadRequest {
+  dsf.framework.v1.Meta meta = 1;
+  StoreClass store_class = 2;
+  string ledger_key = 3;
+  uint64 from_seq = 4;
+  uint32 page_size = 5;
+  // 只读已结算条目。false 时未结算条目仅作参考，不得驱动不可逆决策。
+  bool settled_only = 6;
+  reserved 7 to 26;
+}
+
+message ReadResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated LedgerEntry entries = 2;
+  uint64 total_entries = 3;
+  bool replica_caught_up = 4;
+  reserved 5 to 24;
+}
+
+message MerkleCheckpoint {
+  uint64 ledger_version = 1;
+  bytes root_hash = 2;
+  uint32 entry_count = 3;
+  int64 created_at_unix_ms = 4;
+  repeated dsf.framework.v1.CryptoProof witnesses = 5;
+  reserved 6 to 25;
+}
+
+message VerifyMerkleRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string ledger_key = 2;
+  MerkleCheckpoint remote_checkpoint = 3;
+  reserved 4 to 23;
+}
+
+message VerifyMerkleResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool in_sync = 2;
+  // 首个分歧 seq，in_sync 时为 0。
+  uint64 first_divergent_seq = 3;
+  repeated uint64 missing_seqs = 4;
+  reserved 5 to 24;
+}
+
+message SealRequest {
+  dsf.framework.v1.Meta meta = 1;
+  StoreClass store_class = 2;
+  // 明文由节点内 TEE 侧生产者提供。绝不从远端对端接受明文。
+  bool plaintext_from_tee = 3;
+  string ledger_key = 4;
+  bytes plaintext_digest = 5;
+  WriteAuthorization authorization = 6;
+  reserved 7 to 26;
+}
+
+message SealResponse {
+  dsf.framework.v1.Meta meta = 1;
+  SealedBlob blob = 2;
+  reserved 3 to 22;
+}
+
+message UnsealRequest {
+  dsf.framework.v1.Meta meta = 1;
+  SealedBlob blob = 2;
+  // 证明调用方是所属节点或被指派见证方。
+  dsf.framework.v1.CryptoProof proof = 3;
+  reserved 4 to 23;
+}
+
+message UnsealResponse {
+  dsf.framework.v1.Meta meta = 1;
+  // FROZEN 恒 false。明文永不经网络返回。
+  // 字段存在只为让"不可能"可被测试。
+  bool plaintext_returned = 2;
+  // 节点内针对密封块执行操作的结果摘要。
+  bytes result_digest = 3;
+  reserved 4 to 23;
+}
+
+// ---------------------------------------------------------------------------
+// Shamir 分片 (CR-001 新增, T6)
+// ---------------------------------------------------------------------------
+
+enum ShardPurpose {
+  SHARD_PURPOSE_UNKNOWN = 0;
+  // 包裹模板 DEK 的分片。还原后才可在本地解开模板。
+  PURPOSE_TEMPLATE_DEK_WRAP = 1;
+  // 账本区段分片。
+  PURPOSE_LEDGER_SEGMENT = 2;
+  // 恢复秘密（例如网络 secret 的分片形态，ADR-004 T3 轮换）。
+  PURPOSE_RECOVERY_SECRET = 3;
+  reserved 100 to 199;
+}
+
+enum ShardAlg {
+  SHARD_ALG_UNKNOWN = 0;
+  // FROZEN: 域固定。k-of-n 门限机密共享。
+  SHARD_ALG_SHAMIR_BN256 = 1;
+  reserved 100 to 199;
+}
+
+// 集合元数据。承诺 (Feldman 风格) 保证分片未被替换。
+message ShardSet {
+  string shard_set_id = 1;
+  ShardAlg alg = 2;
+  // 门限 k：任 k 片可还原。
+  uint32 threshold = 3;
+  // 总片数 n。
+  uint32 total_shards = 4;
+  ShardPurpose purpose = 5;
+  // 每片的承诺值，用于校验分片来自同一多项式。
+  repeated bytes shard_commitments = 6;
+  // 集合整体摘要。
+  bytes set_digest = 7;
+  repeated string holder_node_ids = 8;
+  int64 created_at_unix_ms = 9;
+  int64 expires_at_unix_ms = 10;
+  string bound_ledger_key = 11;
+  reserved 12 to 31;
+}
+
+// 单个分片。已单独密封，明文永不过网 (T6)。
+message ShardRecord {
+  string shard_set_id = 1;
+  uint32 shard_index = 2;
+  // 分片密封体 (T6: 先分片后密封)。
+  SealedBlob sealed_share = 3;
+  bytes shard_digest = 4;
+  bytes shard_nonce = 5;
+  reserved 6 to 25;
+}
+
+message CreateShardSetRequest {
+  dsf.framework.v1.Meta meta = 1;
+  ShardPurpose purpose = 2;
+  uint32 threshold = 3;
+  uint32 total_shards = 4;
+  repeated string holder_node_ids = 5;
+  string bound_ledger_key = 6;
+  WriteAuthorization authorization = 7;
+  reserved 8 to 27;
+}
+
+message CreateShardSetResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ShardSet set = 2;
+  reserved 3 to 22;
+}
+
+message DistributeShardRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string shard_set_id = 2;
+  ShardRecord shard = 3;
+  reserved 4 to 23;
+}
+
+message DistributeShardResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool accepted = 2;
+  // 承诺校验结果。false => 分片被拒，不落盘。
+  bool commitment_verified = 3;
+  repeated uint32 received_indexes = 4;
+  reserved 5 to 24;
+}
+
+message AssembleShardSetRequest {
+  // 请求方提供它持有的分片；服务端校验承诺并组装。
+  dsf.framework.v1.Meta meta = 1;
+  string shard_set_id = 2;
+  repeated ShardRecord shards = 3;
+  // 授权阈值: 至少 k 个不同节点凭证。
+  uint32 witness_count = 4;
+  reserved 5 to 24;
+}
+
+message AssembleShardSetResponse {
+  dsf.framework.v1.Meta meta = 1;
+  // FROZEN 恒 false: 组装结果明文不过网 (T6)。
+  bool plaintext_returned = 2;
+  // 组装成功时给出密封后的重组块，由本地 TEE 解封。
+  SealedBlob reassembled_sealed = 3;
+  bool assembled = 4;
+  dsf.framework.v1.ErrorCode error = 5;
+  reserved 6 to 25;
+}
+
+// ---------------------------------------------------------------------------
+// 定位 (CR-001 新增, T7)
+// ---------------------------------------------------------------------------
+
+message ShardLocator {
+  string shard_set_id = 1;
+  // 各片持有者。只暴露持有关系，不暴露分片内容 (T7)。
+  map<uint32, string> shard_index_to_holder = 2;
+  bytes locator_digest = 3;
+  int64 updated_at_unix_ms = 4;
+  // 定位记录自身可审计。
+  repeated dsf.framework.v1.CryptoProof witnesses = 5;
+  reserved 6 to 25;
+}
+
+message GetShardLocatorRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string shard_set_id = 2;
+  reserved 3 to 22;
+}
+
+message GetShardLocatorResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ShardLocator locator = 2;
+  reserved 3 to 22;
+}
+
+message UpdateShardLocatorRequest {
+  dsf.framework.v1.Meta meta = 1;
+  ShardLocator locator = 2;
+  WriteAuthorization authorization = 3;
+  reserved 4 to 23;
+}
+
+message UpdateShardLocatorResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool updated = 2;
+  dsf.framework.v1.ErrorCode error = 3;
+  reserved 4 to 23;
+}
+
+// ---------------------------------------------------------------------------
+// 反熵 (CR-001 新增, T8)
+// ---------------------------------------------------------------------------
+
+message DigestVector {
+  map<string, uint64> namespaces = 1;
+  bytes vector_digest = 2;
+  reserved 3 to 22;
+}
+
+message MerkleHint {
+  string ledger_key = 1;
+  bytes root_hash = 2;
+  uint64 ledger_version = 3;
+  reserved 4 to 23;
+}
+
+// 反熵对账: 只交换摘要/提示，不交换明文内容。
+message AntiEntropyProbeRequest {
+  dsf.framework.v1.Meta meta = 1;
+  DigestVector my_vector = 2;
+  repeated MerkleHint merkle_hints = 3;
+  repeated uint64 missing_seqs = 4;
+  string peer_node_id = 5;
+  reserved 6 to 25;
+}
+
+message AntiEntropyProbeResponse {
+  dsf.framework.v1.Meta meta = 1;
+  // 对端缺失的条目摘要。
+  repeated bytes entry_digests = 2;
+  // 对端持有的、我缺失的区间。
+  repeated MerkleHint merkle_hints = 3;
+  repeated uint64 missing_seqs = 4;
+  DigestVector peer_vector = 5;
+  reserved 6 to 25;
+}
+
+message FetchMissingEntriesRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string ledger_key = 2;
+  repeated uint64 seqs = 3;
+  reserved 4 to 23;
+}
+
+message FetchMissingEntriesResponse {
+  dsf.framework.v1.Meta meta = 1;
+  // 只回补缺失条目，不覆盖已有条目 (T8: 修复方向是补齐, 不是覆盖)。
+  repeated LedgerEntry entries = 2;
+  bool healed = 3;
+  reserved 4 to 23;
+}
+
+// ---------------------------------------------------------------------------
+// 复制状态
+// ---------------------------------------------------------------------------
+
+message ReplicationStatus {
+  string node_id = 1;
+  uint64 local_ledger_version = 2;
+  uint64 global_ledger_version = 3;
+  uint32 lagging_keys = 4;
+  int64 last_sync_unix_ms = 5;
+  reserved 6 to 25;
+}
+
+message GetReplicationStatusRequest {
+  dsf.framework.v1.Meta meta = 1;
+  reserved 2 to 21;
+}
+
+message GetReplicationStatusResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated ReplicationStatus replicas = 2;
+  bytes merkle_root = 3;
+  reserved 4 to 23;
+}
+
+service StorageService {
+  // 读写 (T1)
+  rpc Append(AppendRequest) returns (AppendResponse);
+  rpc Read(ReadRequest) returns (ReadResponse);
+  rpc VerifyMerkle(VerifyMerkleRequest) returns (VerifyMerkleResponse);
+  rpc Seal(SealRequest) returns (SealResponse);
+  rpc Unseal(UnsealRequest) returns (UnsealResponse);
+
+  // Shamir 分片 (T6)
+  rpc CreateShardSet(CreateShardSetRequest) returns (CreateShardSetResponse);
+  rpc DistributeShard(DistributeShardRequest) returns (DistributeShardResponse);
+  rpc AssembleShardSet(AssembleShardSetRequest) returns (AssembleShardSetResponse);
+
+  // 定位 (T7)
+  rpc GetShardLocator(GetShardLocatorRequest) returns (GetShardLocatorResponse);
+  rpc UpdateShardLocator(UpdateShardLocatorRequest) returns (UpdateShardLocatorResponse);
+
+  // 反熵 (T8)
+  rpc AntiEntropy(AntiEntropyProbeRequest) returns (AntiEntropyProbeResponse);
+  rpc FetchMissingEntries(FetchMissingEntriesRequest) returns (FetchMissingEntriesResponse);
+
+  rpc GetReplicationStatus(GetReplicationStatusRequest) returns (GetReplicationStatusResponse);
+  // 缺席即契约 (T1):
+  //   无 Update / Delete / Truncate / Tombstone / Compact / RewriteHistory
+  //   无 GetPlaintext (明文永不过网)
+}

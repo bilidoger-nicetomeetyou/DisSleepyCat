@@ -1,0 +1,323 @@
+package com.example.dissleepycat.frontend
+
+/**
+ * 前端决策内核 —— PROJECT-017 S1/S3/S5 与 PROJECT-006 的**纯决策**部分。
+ *
+ * 本文件**零 Android 依赖**（无 `android.*`、无 `androidx.*`），因此：
+ * - 能在 JVM 上做单元测试（`./kotlin test -m frontend-core`）；
+ * - 决策错误的修复不需要重新部署 APK。
+ *
+ * ## 冻结约束（PROJECT-017 §7 / PROJECT-006 §7）
+ *
+ * | 禁止 | 本文件的体现 |
+ * |---|---|
+ * | 模态表面 | [SurfaceKind] 无任何模态取值；[HostPolicy] 拒绝产出模态 |
+ * | 帧落盘 | [FrameDisposition] 只有 `TRANSMIT` / `DROP`，无落盘取值 |
+ * | 明文密钥 | 本文件不含任何密钥材料类型或常量 |
+ * | 端侧推理 | 本文件不含任何相似度/比对函数 |
+ * | 账户写 | 本文件不含任何账户写入口 |
+ *
+ * ## 会话状态镜像
+ *
+ * [HostSessionState] 是服务端 `SessionState`（`framework.proto:229`）的**镜像**。
+ * 镜像而非引用，理由：Android 侧不应依赖 proto 生成代码（那会把契约耦合进
+ * APK，且 ADR-001 要求前端只做编解码与搬运）。镜像由契约常量测试锁定。
+ */
+enum class HostSessionState(val id: Int) {
+    UNKNOWN(0),
+    NEGOTIATING(1),
+    ACTIVE(2),
+
+    /**
+     * 契约 `framework.proto:234` 明文：
+     * > 「网络劣化但仍可用：管道进入降级，**不产生用户可见错误**。」
+     */
+    DEGRADED(3),
+
+    DRAINING(4),
+    CLOSED(5),
+    ;
+
+    companion object {
+        /** 契约 `reserved 100 to 199`。 */
+        const val RESERVED_RANGE_START = 100
+        const val RESERVED_RANGE_END = 199
+
+        fun byId(id: Int): HostSessionState? = entries.firstOrNull { it.id == id }
+
+        /**
+         * 契约一致性断言。
+         *
+         * 把"id 必须与契约逐一对齐"做成**可执行**检查而非注释，
+         * 因为契约演进时注释不会被编译发现。
+         */
+        fun verifyAgainstContract(): List<String> {
+            val problems = mutableListOf<String>()
+            // 契约 SESSION_UNKNOWN=0 .. SESSION_CLOSED=5，共 6 态
+            if (entries.size != 6) problems += "状态数应为 6，实测 ${entries.size}"
+            for (i in entries.indices) {
+                if (entries[i].id != i) problems += "${entries[i].name} id=${entries[i].id}，契约要求 $i"
+            }
+            for (s in entries) {
+                if (s.id in RESERVED_RANGE_START..RESERVED_RANGE_END) {
+                    problems += "${s.name} id=${s.id} 落入契约保留区间"
+                }
+            }
+            return problems
+        }
+    }
+}
+
+/**
+ * 表面种类 —— ADR-009 F-16。
+ *
+ * 契约 S5：「提示仅 chip / banner / inline_status 三种非模态表面。」
+ *
+ * **本枚举不含模态取值。** 不是"禁止使用"而是"无法表达"——
+ * 因此不存在"误用模态表面"的代码路径。
+ */
+enum class SurfaceKind {
+    /** 无任何表面。降级态必须落在此处。 */
+    NONE,
+
+    /** 非模态：单行状态条。 */
+    CHIP,
+
+    /** 非模态：顶部横幅。 */
+    BANNER,
+
+    /** 非模态：内容区内联状态。 */
+    INLINE_STATUS,
+    ;
+
+    val isNonModal: Boolean get() = this != NONE
+}
+
+/**
+ * 宿主策略 —— 把「哪些状态可以显示什么」固化成可测决策。
+ *
+ * ## 核心不变量：DEGRADED 必须 NONE
+ *
+ * 契约 `SESSION_DEGRADED` 要求"不产生用户可见错误"。若有人日后新增状态
+ * 并忘记加映射，本类的 `derive` 会因为 `when` 穷尽而编译失败——
+ * **编译期强制**新增状态必须显式决定可见性。
+ */
+object HostPolicy {
+
+    /** 状态 -> 允许的表面。`DEGRADED -> NONE` 是契约 `:234` 的直接编码。 */
+    fun surfaceFor(state: HostSessionState): SurfaceKind = when (state) {
+        HostSessionState.UNKNOWN -> SurfaceKind.NONE
+        HostSessionState.NEGOTIATING -> SurfaceKind.NONE
+        HostSessionState.ACTIVE -> SurfaceKind.NONE
+        // 契约硬要求：降级不得打扰用户
+        HostSessionState.DEGRADED -> SurfaceKind.NONE
+        HostSessionState.DRAINING -> SurfaceKind.NONE
+        HostSessionState.CLOSED -> SurfaceKind.NONE
+    }
+
+    /** 该状态是否允许开启采集会话。降级**允许**（管道继续）。 */
+    fun allowsCapture(state: HostSessionState): Boolean =
+        state == HostSessionState.ACTIVE || state == HostSessionState.DEGRADED
+
+    /** 该状态是否需要前台服务常驻。 */
+    fun requiresForegroundService(state: HostSessionState): Boolean =
+        state != HostSessionState.UNKNOWN && state != HostSessionState.CLOSED
+
+    /**
+     * 守卫：任何非 NONE 的表面都必须是契约允许的三种之一。
+     *
+     * 做成函数而不是注释，因为注释不会被门禁或编译检查。
+     */
+    fun verifyOnlyNonModalSurfaces(): List<String> =
+        SurfaceKind.entries.filterNot { it.isNonModal }
+            .map { "${it.name} 不是非模态表面" }
+}
+
+/**
+ * 常驻被动活动指示 —— PROJECT-017 S5 / `passive.proto:216`。
+ *
+ * `bool activity_indicator_visible = 4;` 是**唯一**允许的常驻指示。
+ *
+ * ## 为什么"唯一"是关键约束
+ *
+ * 去掉它是隐私问题（用户不知道被动采集）；
+ * 加第二个（角标、悬浮、声音）是**枚举侧信道**——用户/旁观者可通过指示数量
+ * 反推账户状态或采集阶段（R-14 / R-17 的近亲）。
+ * 因此本类把"指示种类"做成单一布尔，且不提供任何扩展点。
+ */
+data class IndicatorPolicy(
+    /** 契约 `activity_indicator_visible`。 */
+    val activityIndicatorVisible: Boolean,
+) {
+    companion object {
+        /** 唯一常驻指示：无条件常驻，不携带任何身份或账户信息。 */
+        val ALWAYS_ON = IndicatorPolicy(activityIndicatorVisible = true)
+
+        /**
+         * 断言指示**不得**携带可枚举信息。
+         *
+         * ## 为什么必须同时列中英文
+         *
+         * 契约 R17-C3 只冻结 `zh-CN` + `en` 两个 locale。若禁用词表只有英文，
+         * 一句"识别账户中"就能通过检查——而这恰恰是本项目的主要 locale。
+         * 枚举侧信道（R-14）不会因为换语言就失效。
+         *
+         * @param indicatorText 指示文案（唯一常驻指示的文本）
+         */
+        fun verifyNoIdentityInIndicator(indicatorText: String): Boolean {
+            val lowered = indicatorText.lowercase()
+            val bannedEn = listOf(
+                "account", "identif", "recogniz", "template", "digest", "enroll", "biometric",
+            )
+            // zh-CN 对应词：账户 / 身份 / 识别 / 模板 / 注册 / 生物
+            val bannedZh = listOf("账户", "帐户", "身份", "识别", "模板", "注册", "生物")
+            return bannedEn.none { lowered.contains(it) } &&
+                bannedZh.none { indicatorText.contains(it) }
+        }
+    }
+}
+
+/**
+ * 被动链路状态 —— 契约 `passive.proto`。
+ *
+ * 宿主**只消费**，不产生判定（ADR-001：判定只能来自服务端）。
+ */
+enum class PassiveLinkState(val id: Int) {
+    UNKNOWN(0),
+    ARMED(1),
+    TRIPPED(2),
+    SESSION_ACTIVE(3),
+    COOLDOWN(4),
+
+    /** 契约 `passive.proto:41`。 */
+    LINK_STATE(5),
+    ;
+
+    companion object {
+        fun byIdOrNull(id: Int): PassiveLinkState? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/**
+ * 前台服务类型 ↔ 权限对应 —— PROJECT-017 S4。
+ *
+ * Android 10+ 要求 `foregroundServiceType` 精确声明，
+ * Android 14+ 要求 `startForeground` 前**必须**已获得对应运行时权限，
+ * 否则抛 `SecurityException`。
+ *
+ * 把对应关系做成数据而非散落在各处 `if`，
+ * 使"漏声明某个权限"变成可枚举的测试失败。
+ */
+enum class HostServiceKind(val serviceType: String, val permissions: List<String>) {
+    /** 采集（相机）。 */
+    CAMERA(
+        serviceType = "camera",
+        permissions = listOf(
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_CAMERA",
+        ),
+    ),
+
+    /** 采集（麦克风）。 */
+    MICROPHONE(
+        serviceType = "microphone",
+        permissions = listOf(
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        ),
+    ),
+
+    /** mTLS 常驻通道。 */
+    CONNECTED_DEVICE(
+        serviceType = "connectedDevice",
+        permissions = listOf(
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+        ),
+    ),
+    ;
+
+    /** Android 14+ (API 34) 起必须前置获得的运行时权限。 */
+    val runtimePermissionsOnApi34: List<String>
+        get() = permissions.filter { it.contains("CAMERA") || it.contains("MICROPHONE") }
+
+    companion object {
+        /** Android 13+ 常驻指示需要通知权限。 */
+        const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
+
+        /**
+         * 当前会话需要的全部服务种类。
+         *
+         * 依赖 [HostSessionState] 决定：仅在需要前台服务时返回非空。
+         */
+        fun requiredFor(state: HostSessionState): List<HostServiceKind> =
+            if (!HostPolicy.requiresForegroundService(state)) {
+                emptyList()
+            } else {
+                listOf(CAMERA, MICROPHONE, CONNECTED_DEVICE)
+            }
+
+        /**
+         * API 34+ 前台服务前置检查。
+         *
+         * @param granted 实际已授予的运行时权限
+         * @return 缺失的权限。**非空即不得调用 startForeground。**
+         */
+        fun missingRuntimePermissions(
+            kinds: List<HostServiceKind>,
+            granted: Set<String>,
+        ): List<String> = kinds
+            .flatMap { it.runtimePermissionsOnApi34 }
+            .distinct()
+            .filterNot { granted.contains(it) }
+    }
+}
+
+/**
+ * 会话决策器 —— PROJECT-017 S3。
+ *
+ * 把「会话状态 + 被动链路 -> 宿主动作」编译成单一决策函数，
+ * 使前台服务不必自己拼装规则（拼装规则迟早会漏掉 DEGRADED 那一条）。
+ */
+object HostDecision {
+
+    /** 宿主应执行的动作。**每种动作都不产生模态表面。** */
+    sealed class Action {
+        /** 无动作。降级态落在此处。 */
+        data object Idle : Action()
+
+        /** 建立/维持 mTLS 通道。 */
+        data object MaintainChannel : Action()
+
+        /** 启动采集（相机 + 麦克风）。 */
+        data object StartCapture : Action()
+
+        /** 停止采集并排空。 */
+        data object StopCaptureAndDrain : Action()
+
+        /** 停止前台服务。 */
+        data object StopHost : Action()
+    }
+
+    /**
+     * 决策。
+     *
+     * @param state 会话状态
+     * @param passive 被动链路状态
+     */
+    fun decide(state: HostSessionState, passive: PassiveLinkState): Action = when (state) {
+        HostSessionState.UNKNOWN -> Action.Idle
+        HostSessionState.NEGOTIATING -> Action.MaintainChannel
+        // 契约 :234 —— 降级时管道继续，且不打扰用户
+        HostSessionState.DEGRADED ->
+            if (passive == PassiveLinkState.LINK_STATE) Action.StartCapture else Action.Idle
+        HostSessionState.ACTIVE ->
+            if (passive == PassiveLinkState.LINK_STATE) Action.StartCapture else Action.MaintainChannel
+        HostSessionState.DRAINING -> Action.StopCaptureAndDrain
+        HostSessionState.CLOSED -> Action.StopHost
+    }
+
+    /** 该决策是否允许显示任何表面。降级路径必须为 false。 */
+    fun allowsAnySurface(state: HostSessionState): Boolean =
+        SurfaceKind.NONE != HostPolicy.surfaceFor(state)
+}

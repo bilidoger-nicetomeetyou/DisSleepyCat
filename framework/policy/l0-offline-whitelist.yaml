@@ -1,0 +1,205 @@
+# L0 断网离线白名单 —— PROJECT-011 / ADR-015 R15-C3
+#
+# 冻结面：**是**（F-17 账户非门槛 + ADR-015 §2）
+# 落地依据：ADR-015 §2「L0 白名单（断网仍可用）」
+#
+# ## 这份文件为什么必须机器可判定（R15-C3）
+#
+# ADR-015 §2 给出的判定标准是三条属性：
+#
+#   W1  输出不含任何身份信息（不需要知道"是谁"）
+#   W2  输入不含任何生物材料（不需要摄像头/麦克风参与决策）
+#   W3  不产生任何持久状态写入（无需账本可用）
+#
+# 这三条**必须编码进数据结构**，否则白名单会与
+# framework/docs/PROJECT-000/02-module-grading.md 的分级映射漂移
+# —— 那正是 R-28（范围被隐式改写）的形态。
+#
+# 每条目必须显式声明三个布尔字段。缺失任何一项即拒绝加载
+# （由 GATE-10 的 G11-120 机械校验，见 tools/gate/checks/l0-offline-whitelist.sh）。
+#
+# ## 为什么不列"已排除"清单
+#
+# 因为**默认拒绝**比默认允许安全：未在本文件出现的 capability
+# 一律不被视为 L0 离线可用。这样新增 capability 时，
+# 若有人忘了判断它能否离线，行为是"不能用"而不是"能用"。
+#
+# ## 与分级刻度的关系
+#
+# 本文件只管**断网可用性**，不管模块分级（L0/L1/L2/L2+）。
+# 一个 capability 可以是 L1（需要身份上下文）且**不是** L0 离线白名单成员——
+# 例如 context/personalized_sort：它缺账户时降级为全局默认（L1 允许），
+# 但它不是"断网完整可用"的 L0。
+#
+# 两者的区别在 §l1_offline_behavior 里显式编码（R15-C1）。
+
+version: 1
+frozen_by: PROJECT-011
+adr: ADR-015
+
+# ---------------------------------------------------------------------------
+# L0 离线白名单：断网时仍**完整可用**
+# ---------------------------------------------------------------------------
+l0_offline_provides:
+  # --- 纯呈现 ---
+  - prefix: ui/
+    tier: L0
+    w1_no_identity_in_output: true      # 只呈现本地数据
+    w2_no_biometric_input: true        # 不需要生物材料参与
+    w3_no_persistent_write: true       # 无持久写入
+    rationale: 纯呈现（ADR-015 §2）
+
+  - prefix: hud/
+    tier: L0
+    w1_no_identity_in_output: true
+    w2_no_biometric_input: true
+    w3_no_persistent_write: true
+    rationale: 纯呈现（ADR-015 §2）
+
+  - prefix: system/status
+    tier: L0
+    w1_no_identity_in_output: true
+    w2_no_biometric_input: true
+    w3_no_persistent_write: true
+    rationale: 系统状态展示（ADR-015 §2）
+
+  # --- 链路可见性 ---
+  - prefix: link/
+    tier: L0
+    w1_no_identity_in_output: true
+    w2_no_biometric_input: true
+    w3_no_persistent_write: true
+    rationale: 网络/节点状态，本地即可知（ADR-015 §2）
+
+  # --- 传感器健康（非传感器数据本身）---
+  - prefix: capture/health
+    tier: L0
+    w1_no_identity_in_output: true
+    w2_no_biometric_input: true
+    w3_no_persistent_write: true
+    rationale: 仅传感器健康状态，不含生物数据（ADR-015 §2）
+
+  # --- 在场检测 ---
+  # 注意：presence/high_assurance 是 L2+，**不在**本名单。
+  - prefix: passive/presence/basic
+    tier: L0
+    w1_no_identity_in_output: true
+    w2_no_biometric_input: true      # 本地传感器，非生物决策
+    w3_no_persistent_write: true
+    rationale: 在场检测不需要身份（ADR-015 §2）
+
+  # --- 框架元能力 ---
+  - prefix: module/registry
+    tier: L0
+    w1_no_identity_in_output: true
+    w2_no_biometric_input: true
+    w3_no_persistent_write: true
+    rationale: 本地注册表（ADR-015 §2）
+
+  - prefix: capability/registry
+    tier: L0
+    w1_no_identity_in_output: true
+    w2_no_biometric_input: true
+    w3_no_persistent_write: true
+    rationale: 本地注册表（ADR-015 §2）
+
+# ---------------------------------------------------------------------------
+# R15-C1：L1 断网表现（L1 断网 = 降级到全局默认，**不是** pending）
+# ---------------------------------------------------------------------------
+#
+# ## 为什么这一节是本裁决的关键
+#
+# ADR-015 §3 明确：`context/*` 等 L1 能力「缺账户；断网时降级为全局默认」。
+#
+# 若 L1 断网时返回 pending，**断网就等价于"账户成为门槛"**——
+# 与 ADR-009 F-17（账户不是使用前提）正面冲突。
+#
+# 因此 `offline_outcome` 只有两个合法取值：
+#   degrade_to_global_default —— L1 的唯一正确取值
+#   pending                   —— **禁止**（本文件不存在该取值的条目）
+#
+# L2/L2+ 断网时才是 pending（ADR-015 §1 类型 A）。
+l1_offline_behavior:
+  default_offline_outcome: degrade_to_global_default
+  pending_allowed_for_tiers: [L2, L2+]
+  # pending 对 L1 而言是**违约**，不是"更严格的可用性"。
+  forbidden_offline_outcome_for_l1: pending
+  must_return_valid_result: true          # 降级必须给出有效结果，不得抛错或空
+  must_declare_degraded_behavior_id: true # 降级必须可声明（module-grading §4.2）
+  must_not_repeat_hint: true              # 同一 degraded_behavior_id 只提示一次
+
+# ---------------------------------------------------------------------------
+# 明确排除（不在白名单内）
+# ---------------------------------------------------------------------------
+#
+# 逐条给出排除理由，使"为什么它不离线可用"可审计。
+# 这一节**不用于判定**（默认拒绝已足够），而是给人看的。
+excluded_from_l0_offline:
+  - prefix: context/
+    reason: 需身份上下文；L1 降级为全局默认（ADR-015 §3）
+    tier: L1
+  - prefix: notify/smart_filter
+    reason: 需账户；L1 降级为启发式（ADR-015 §3）
+    tier: L1
+  - prefix: automation/
+    reason: 规则必须归属唯一账户（ADR-015 §3）
+    tier: L2
+  - prefix: wallet/
+    reason: 归属唯一账户（ADR-015 §3）
+    tier: L2
+  - prefix: unlock/personal
+    reason: 需要账户归属（ADR-015 §3）
+    tier: L2
+  - prefix: access/private_store
+    reason: 需要账户归属（ADR-015 §3）
+    tier: L2
+  - prefix: audit/owner_scoped_log
+    reason: 归属账户（ADR-015 §3）
+    tier: L2
+  - prefix: unlock/sensitive
+    reason: 需本次实时验证（ADR-015 §3）
+    tier: L2+
+  - prefix: presence/high_assurance
+    reason: 需本次实时验证（ADR-015 §3）
+    tier: L2+
+  - prefix: dialog/
+    reason: 对外暴露消歧能力，需实时识别链路（ADR-015 §3）
+    tier: L2+
+
+# ---------------------------------------------------------------------------
+# ADR-015 §4 明确禁止项（机器可判定）
+# ---------------------------------------------------------------------------
+forbidden:
+  # 1. 禁止端侧身份判定
+  local_identity_decision: forbidden
+  # 2. 禁止缓存身份决策结果（旧结论在新场景失效 + 枚举侧信道）
+  identity_decision_cache: forbidden
+  # 3. 禁止"离线模式"作为独立产品模式（不存在需要用户切换的开关）
+  offline_mode_switch: forbidden
+  # 4. 禁止模态提示"网络已断开，请检查"（链路劣化只经非模态表面）
+  modal_link_degraded_notice: forbidden
+  # 5. 禁止无限期缓冲采集数据（必须有界 + 恢复后丢弃优先）
+  unbounded_sample_buffer: forbidden
+  degraded_surface_kind: INLINE_STATUS   # 契约只允许三种非模态表面
+
+# ---------------------------------------------------------------------------
+# 缓冲上限（ADR-015 §4.5 / 契约 passive.proto PassivePolicy）
+# ---------------------------------------------------------------------------
+#
+# 契约 PassivePolicy 的服务端默认值：max_samples_per_minute = 3
+# 本文件不得放宽该上限（放宽需要服务端签名的新 policy_version）。
+sampling_bounds:
+  max_samples_per_minute_ceiling: 3
+  on_recovery: discard_first        # 恢复后按丢弃优先（ADR-002）
+  buffer_unbounded_allowed: false
+
+# ---------------------------------------------------------------------------
+# 恢复行为（ADR-015 §6）
+# ---------------------------------------------------------------------------
+recovery:
+  user_action_required: false       # 用户无需任何操作
+  steps:
+    - rebuild_session
+    - reregister_capabilities_with_lease
+    - anti_entropy_reconcile
+  account_state_mutation_on_link_change: forbidden   # 断网不改账户状态

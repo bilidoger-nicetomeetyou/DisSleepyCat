@@ -1,0 +1,74 @@
+gate: GATE-01
+title: 信任链算法集合、防重放、密封体
+
+# ADR-005 (F-01/F-02/F-03/F-19)。安全框架不可协商。
+# 无豁免：任何新增算法/新增字段都需要 FROZEN-CHANGE + ARCH/SEC 双签。
+
+rules:
+  - id: G01-001
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'string alg = 2;'
+    severity: block
+  - id: G01-002
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'ES256" \| "Ed25519'
+    severity: block
+  - id: G01-003
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'FROZEN = [±+]60000'
+    severity: block
+  - id: G01-004
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: '>= 16 字节'
+    severity: block
+  - id: G01-005
+    check: field_absent
+    files: [proto/storage/v1/storage.proto]
+    message: UnsealResponse
+    field: plaintext
+    severity: block
+  - id: G01-006
+    check: regex_present
+    files: [proto/storage/v1/storage.proto]
+    pattern: 'FROZEN 恒 false'
+    severity: block
+  - id: G01-007
+    check: regex_present
+    files: [proto/storage/v1/storage.proto]
+    pattern: 'AES-256-GCM.*XChaCha20-Poly1305'
+    severity: block
+  - id: G01-008
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_REPLAY_DETECTED'
+    severity: block
+  - id: G01-009
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_COUNTER_REGRESSION'
+    severity: block
+  - id: G01-010
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_TIMESTAMP_OUT_OF_WINDOW'
+    severity: block
+  - id: G01-011
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_CHANNEL_BINDING_MISMATCH'
+    severity: block
+  - id: G01-012
+    check: field_absent
+    files: [proto/storage/v1/storage.proto]
+    message: SealedBlob
+    field: private_key
+    severity: block
+  - id: G01-013
+    check: regex_absent
+    files: [proto/storage/v1/storage.proto, proto/framework/v1/framework.proto]
+    pattern: '(?i)\b(private_key|secret_key|raw_key|key_material)\b'
+    severity: block

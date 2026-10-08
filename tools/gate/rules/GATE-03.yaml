@@ -1,0 +1,98 @@
+gate: GATE-03
+title: EasyTier 网络参数与网段一致性
+
+# ADR-004 (F-10/F-11)。参数唯一权威源: network/easytier/easytier.frozen.params.yaml
+
+rules:
+  - id: G03-001
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: network.backend
+    equals: easytier
+    severity: block
+  - id: G03-002
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: network.ipv4_pool
+    equals: 10.144.144.0/24
+    severity: block
+  - id: G03-003
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: network.virtual_ipv4_assignable
+    equals: 10.144.144.2-10.144.144.254
+    severity: block
+  - id: G03-004
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.mtls.required
+    equals: true
+    severity: block
+  - id: G03-005
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.tunnel.encryption_required
+    equals: true
+    severity: block
+  - id: G03-006
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.tunnel.application_layer_aead
+    equals: true
+    severity: block
+  - id: G03-007
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.exit_node.enabled
+    equals: false
+    severity: block
+  - id: G03-008
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: security.subnet_proxy.enabled
+    equals: false
+    severity: block
+  - id: G03-009
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: nat.relay_fallback.allowed_relay_cidr
+    equals: 10.144.144.0/24
+    severity: block
+  - id: G03-010
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: nat.hole_punching
+    equals: true
+    severity: block
+  - id: G03-011
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: application_layer.bind_cidr
+    equals: 10.144.144.0/24
+    severity: block
+  - id: G03-012
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: transport.mtu
+    equals: 1380
+    severity: block
+  - id: G03-013
+    check: yaml_key_equals
+    file: network/easytier/easytier.frozen.params.yaml
+    key: audit.log_payload
+    equals: false
+    severity: block
+  - id: G03-014
+    check: lock_digest
+    path: network/easytier/easytier.frozen.params.yaml
+    severity: block
+  - id: G03-015
+    check: regex_absent
+    files: [proto/**, server/**, app/**, core/**]
+    pattern: 'tailscale|zerotier|wireguard|frpc?\b|frps?\b'
+    severity: block
+  - id: G03-016
+    check: regex_absent
+    files: [network/easytier/**, proto/**]
+    pattern: 'exit_node\s*[:=]\s*(true|True|yes|enabled)'
+    severity: block

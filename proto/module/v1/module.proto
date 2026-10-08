@@ -1,0 +1,238 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A9 module.proto — 模块注册、发现、可用性检查
+//
+// 依据: ADR-010 (模块加载) F-13/F-14 / ADR-009 (模块分级, F-12)
+//
+// 冻结要点:
+//   M1  manifest 是唯一入口。无 manifest 不执行。无类路径发现、无反射扫描。
+//   M2  签名。Ed25519 over deterministic-v1 canonical bytes（排除 signature 本身）。
+//       校验时机: 注册时 + 每次加载时（消除 TOCTOU）。
+//   M3  API 窗口。framework_api 必须落在冻结窗口内。窗口外拒绝、不兼容化。
+//   M4  account_req 声明式、注册后对 (module_id, version) 不可变。
+//       模块不得在运行时自行提升级别。
+//   M5  模块不得产生模态提示。只能请求 ModalityHint，由 host 渲染。
+//   M6  模块不得直接读写账户账本。只能经契约 + WriteAuthorization。
+//   M7  可用性检查 (CR-001 新增): CheckModuleAvailability 是 host 在装载前
+//       的统一门。由 host 依据 EvaluateRequirement 结果调用，
+//       模块自身不得实现可用性判定。
+//   M8  发现 (CR-001 新增): DiscoverModules 按 kind/provides 过滤，
+//       返回的 availability 已包含账户状态影响，模块无需自行推断。
+
+syntax = "proto3";
+
+package dsf.module.v1;
+
+import "framework/v1/framework.proto";
+import "account_state/v1/account_state.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.module.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/module/v1;modulev1";
+
+// ADR-009 分级刻度定义在 framework.proto (CR-002: 打破导入环 + 刻度属框架级)。
+// 本文件仅引用: dsf.framework.v1.AccountReq
+// 数值序 FROZEN，不得重排、不得新增语义模糊中间值。
+
+enum ModuleKind {
+  KIND_UNKNOWN = 0;
+  KIND_SERVICE = 1;
+  KIND_UI_SURFACE = 2;
+  KIND_CAPTURE_PIPELINE = 3;
+  KIND_STORAGE_PROVIDER = 4;
+  reserved 100 to 199;
+}
+
+enum ModuleState {
+  MODULE_UNKNOWN = 0;
+  MODULE_REGISTERED = 1;
+  MODULE_ACTIVE = 2;
+  // 已注册但当前不可用（缺依赖/前置条件）。原因由 host 非模态呈现。
+  MODULE_INACTIVE = 3;
+  // 注册期被拒: 签名无效 / API 窗口外 / module_id 重复 / manifest 不完整。
+  MODULE_REJECTED = 4;
+  // 加载期复验失败（artifact 在注册后被替换）。TOCTOU 防护。
+  MODULE_QUARANTINED = 5;
+  reserved 100 to 199;
+}
+
+enum RejectReason {
+  REJECT_UNKNOWN = 0;
+  REJECT_SIGNATURE_INVALID = 1;
+  REJECT_API_WINDOW = 2;
+  REJECT_MODULE_ID_REUSED = 3;
+  REJECT_MANIFEST_INCOMPLETE = 4;
+  REJECT_ARTIFACT_DIGEST_MISMATCH = 5;
+  REJECT_DEPENDENCY_UNSATISFIED = 6;
+  REJECT_ACCOUNT_REQ_MISMATCH = 7;   // 声明级别与映射不一致且无 override_reason
+  REJECT_PREREQUISITE_MISSING = 8;
+  reserved 100 to 199;
+}
+
+message Dependency {
+  string module_id = 1;
+  string min_version = 2;
+  reserved 3 to 22;
+}
+
+// ---------------------------------------------------------------------------
+// ModuleManifest (M1/M2/M3/M4)
+// ---------------------------------------------------------------------------
+
+message ModuleManifest {
+  // 反向 DNS。移除后永不复用（否则旧签名 artifact 可冒用新模块身份）。
+  string module_id = 1;
+  string version = 2;  // semver
+  dsf.framework.v1.ApiVersion framework_api = 3;
+  ModuleKind kind = 4;
+  // M4: 声明式。注册后不可变。
+  dsf.framework.v1.AccountReq account_req = 5;
+  // 若声明级别高于 capability 建议级别，必须提供理由（GATE-10）。
+  string account_req_override_reason = 6;
+  repeated string provides = 7;  // node_capability.proto 的 capability_id
+  repeated string requires = 8;
+  repeated Dependency dependencies = 9;
+  // host 可解析的描述符。NEVER: 模块自定义加载指令。
+  string entrypoint = 10;
+  bytes artifact_digest = 11;  // sha256 of artifact
+  string publisher_key_id = 12;
+  // Ed25519 over canonical manifest bytes minus this field (M2).
+  bytes signature = 13;
+  // MUST be "deterministic-v1".
+  string canonicalization = 14;
+  uint32 manifest_schema_version = 15;
+  // M6: 模块若需写账本，必须声明所需权限，由 host 代持 WriteAuthorization。
+  repeated string requested_write_scopes = 16;
+  reserved 17 to 36;
+}
+
+// ---------------------------------------------------------------------------
+// 可用性检查 (CR-001 新增, M7)
+// ---------------------------------------------------------------------------
+
+message ModuleAvailability {
+  string module_id = 1;
+  string version = 2;
+  ModuleState state = 3;
+  // host 依据 EvaluateRequirement 得出的结论。模块自身不做判定 (M7)。
+  dsf.account_state.v1.RequirementOutcome account_outcome = 4;
+  // 若不可用，可选的补足动作（例如缺少某 capability）。
+  string remedy_capability_id = 5;
+  repeated RejectReason refusal_reasons = 6;
+  // 非模态提示句柄，由 host 渲染 (M5)。
+  string passive_hint_id = 7;
+  reserved 8 to 27;
+}
+
+message CheckModuleAvailabilityRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string module_id = 2;
+  // 空串表示"任意版本"。
+  string version = 3;
+  reserved 4 to 23;
+}
+
+message CheckModuleAvailabilityResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ModuleAvailability availability = 2;
+  reserved 3 to 22;
+}
+
+// ---------------------------------------------------------------------------
+// 注册 / 注销 / 发现 / 推送
+// ---------------------------------------------------------------------------
+
+message RegisterModuleRequest {
+  dsf.framework.v1.Meta meta = 1;
+  ModuleManifest manifest = 2;
+  // 内联 artifact，或指向 storage 中已验证 blob 的引用。
+  bytes artifact_inline = 3;
+  bytes artifact_ref = 4;
+  reserved 5 to 24;
+}
+
+message RegisterModuleResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ModuleState state = 2;
+  string module_id = 3;
+  repeated RejectReason refusal_reasons = 4;
+  // 模块此刻实际可做什么（受账户状态影响）。
+  dsf.framework.v1.AccountReq effective_req = 5;
+  ModuleAvailability availability = 6;
+  reserved 7 to 26;
+}
+
+message DeregisterModuleRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string module_id = 2;
+  string version = 3;
+  // 记入模块账本。移除可审计，但不销毁其产生的共享数据。
+  string reason = 4;
+  reserved 5 to 24;
+}
+
+message DeregisterModuleResponse {
+  dsf.framework.v1.Meta meta = 1;
+  ModuleState state = 2;
+  reserved 3 to 22;
+}
+
+// M8: 发现。返回结果已含账户状态影响。
+message DiscoverModulesRequest {
+  dsf.framework.v1.Meta meta = 1;
+  repeated ModuleKind filter_kinds = 2;
+  // 匹配 provides。
+  string filter_provides = 3;
+  // 只返回在该 account_req 下可用的模块。
+  bool only_available_now = 4;
+  reserved 5 to 24;
+}
+
+message DiscoverModulesResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated ModuleManifest manifests = 2;
+  repeated ModuleAvailability availability = 3;
+  uint64 registry_version = 4;
+  reserved 5 to 24;
+}
+
+message ListModulesRequest {
+  dsf.framework.v1.Meta meta = 1;
+  ModuleKind filter_kind = 2;
+  bool only_active = 3;
+  reserved 4 to 23;
+}
+
+message ListModulesResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated ModuleManifest manifests = 2;
+  repeated ModuleState states = 3;
+  reserved 4 to 23;
+}
+
+message WatchModuleRegistryRequest {
+  dsf.framework.v1.Meta meta = 1;
+  uint32 coalesce_ms = 2;
+  reserved 3 to 22;
+}
+
+message WatchModuleRegistryResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated ModuleManifest manifests = 2;
+  repeated ModuleState states = 3;
+  uint64 registry_version = 4;
+  reserved 5 to 24;
+}
+
+service ModuleService {
+  rpc RegisterModule(RegisterModuleRequest) returns (RegisterModuleResponse);
+  rpc DeregisterModule(DeregisterModuleRequest) returns (DeregisterModuleResponse);
+  // 发现与可用性 (M7/M8)
+  rpc DiscoverModules(DiscoverModulesRequest) returns (DiscoverModulesResponse);
+  rpc CheckModuleAvailability(CheckModuleAvailabilityRequest) returns (CheckModuleAvailabilityResponse);
+  rpc ListModules(ListModulesRequest) returns (ListModulesResponse);
+  rpc WatchModuleRegistry(WatchModuleRegistryRequest) returns (stream WatchModuleRegistryResponse);
+  // 缺席即契约:
+  //   无 LoadModuleFromPath (加载路径由 host 决定, M1)
+  //   无 SetModuleAccountReq (account_req 不可运行时改写, M4)
+  //   无 EnableModuleWithBypass / 无 VerifySkipSignature
+}

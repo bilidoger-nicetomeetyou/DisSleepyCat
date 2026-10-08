@@ -1,0 +1,365 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A5 account.proto — 账户、承诺、辅助数据、永久性
+//
+// 依据: ADR-006 (账户唯一性与不可撤销) F-04/F-05/F-06/F-07/F-19
+//       ADR-014 (去标识化 + 密钥销毁出口，不删账本) —— 见 framework/docs/adr/ADR-014-*.md
+//
+// 冻结要点:
+//   A1  派生函数冻结（唯一权威定义，与 tools/contract/fixtures 一致）:
+//         canonical_template_digest = SHA-256( deterministic-v1(canonical_template_bundle) )
+//         account_id = base64url( HMAC-SHA256( K_framework, canonical_template_digest ) )[0..16 bytes]
+//       其中 deterministic-v1 遵循 framework.proto R5。
+//       K_framework 为构建期注入的冻结框架盐，绝不进入仓库、产物或下发。
+//   A2  承诺 (CR-001 新增): 账户对模板内容做 Pedersen 承诺。
+//       用途: 在不揭示模板明文、不暴露"该 digest 是否已存在账户"的前提下，
+//       证明"持有该模板"的能力。这替代了任何"用明文模板比对"的方案，
+//       也是唯一允许的账户存在性证明形式。
+//   A3  辅助数据 (CR-001 新增): 非身份性辅助数据 (活体标定、噪声画像、
+//       环境基线)。显式声明 NON_IDENTITY_BEARING，且门禁断言其
+//       不出现在 canonical_template_bundle 中。
+//   A4  永久性 (CR-001 新增): PermanenceAttestation 使"永久不可撤销"
+//       对用户与审计方机器可验证：permanence_class 枚举中
+//       PERMANENT_IRREVOCABLE 与 PERMANENT_NON_DELETABLE 为唯一定义。
+//   A5  无删除/撤销/重注册 RPC。任何补全都是冻结破坏。
+//   A6  硬件不绑账户: Account/TemplateBundle/Commitment 中无硬件字段。
+//   A7  分布式保存: 仅 append-only + witness >= 2 + Merkle。
+
+syntax = "proto3";
+
+package dsf.account.v1;
+
+import "framework/v1/framework.proto";
+import "storage/v1/storage.proto";
+import "capture/v1/capture.proto";
+import "account_state/v1/account_state.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.account.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/account/v1;accountv1";
+
+// ---------------------------------------------------------------------------
+// 承诺 (A2)
+// ---------------------------------------------------------------------------
+
+enum CommitmentAlg {
+  COMMITMENT_UNKNOWN = 0;
+  // FROZEN. 群阶与生成元在 deterministic-v1 规范中冻结。
+  // 承诺值不泄露模板内容，且开启承诺后可隐藏 (hiding)。
+  COMMITMENT_PEDERSEN = 1;
+  reserved 100 to 199;
+}
+
+// 模板内容承诺。opening 仅在见证法定数达成后、由持有节点内部开启，
+// 且开启结果只以 result_digest 形式外发（明文永不过网）。
+message TemplateCommitment {
+  string commitment_id = 1;
+  CommitmentAlg alg = 2;
+  // 承诺值 (群元素编码)。
+  bytes commitment_value = 3;
+  // 承诺所覆盖的 canonical_template_digest，用于交叉校验。
+  bytes bound_digest = 4;
+  uint32 version = 5;
+  int64 created_at_unix_ms = 6;
+  // 见证签名。>= 2 才算承诺成立。
+  repeated dsf.framework.v1.CryptoProof witnesses = 7;
+  reserved 8 to 27;
+}
+
+// 承诺开启请求。服务端校验后只返回摘要。
+message OpenCommitmentRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string commitment_id = 2;
+  // 持有模板的证明。NEVER: 模板明文。
+  dsf.framework.v1.CryptoProof possession_proof = 3;
+  reserved 4 to 23;
+}
+
+message OpenCommitmentResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool opened = 2;
+  // FROZEN 恒 false: 明文不过网。
+  bool plaintext_returned = 3;
+  bytes opened_value_digest = 4;
+  dsf.framework.v1.Error error = 5;
+  reserved 6 to 25;
+}
+
+// ---------------------------------------------------------------------------
+// 辅助数据 (A3)
+// ---------------------------------------------------------------------------
+
+enum AuxiliaryKind {
+  AUX_UNKNOWN = 0;
+  // 明确不承载身份信息。
+  AUX_LIVENESS_CALIBRATION = 1;
+  AUX_NOISE_PROFILE = 2;
+  // 环境/场所基线，用于降低误拒。不含人身份特征。
+  AUX_ENVIRONMENT_BASELINE = 3;
+  // 设备传感器健康画像。NEVER 与账户身份关联。
+  AUX_SENSOR_HEALTH = 4;
+  reserved 100 to 199;
+  // AUX_BIOMETRIC_TEMPLATE / AUX_FACE_TEMPLATE 永久保留:
+  // 模板只能出现在 TemplateBundle 中，不得作为"辅助数据"旁路存放。
+}
+
+enum IdentityBearing {
+  // FROZEN: 所有辅助数据必须为 NON_IDENTITY_BEARING。
+  IDENTITY_BEARING_UNSPECIFIED = 0;
+  NON_IDENTITY_BEARING = 1;
+  reserved 100 to 199;
+  // IDENTITY_BEARING 永久保留: 门禁 GATE-02 断言其不存在。
+}
+
+message AuxiliaryData {
+  string aux_id = 1;
+  AuxiliaryKind kind = 2;
+  // FROZEN 恒 NON_IDENTITY_BEARING (A3)。
+  IdentityBearing identity_bearing = 3;
+  dsf.storage.v1.SealedBlob sealed_payload = 4;
+  // 保留期类别。与账户永久性解耦 (ADR-014)。
+  RetentionClass retention = 5;
+  int64 created_at_unix_ms = 6;
+  // MUST NOT appear in canonical_template_bundle。门禁断言。
+  string excluded_from_derivation_attestation = 7;
+  reserved 8 to 27;
+}
+
+enum RetentionClass {
+  RETENTION_UNKNOWN = 0;
+  // 与账户同等：永久。
+  RETENTION_PERMANENT = 1;
+  // 有限期，到期后密钥销毁但账本条目保留 (ADR-014 去标识化)。
+  RETENTION_KEY_DESTROY_AT_TTL = 2;
+  // 仅在单次会话内使用，不落盘。
+  RETENTION_EPHEMERAL = 3;
+  reserved 100 to 199;
+}
+
+// ---------------------------------------------------------------------------
+// 永久性 (A4)
+// ---------------------------------------------------------------------------
+
+enum PermanenceClass {
+  PERMANENCE_UNKNOWN = 0;
+  // 账户永不可撤销。状态机无 REVOKED，无删除路径。
+  PERMANENT_IRREVOCABLE = 1;
+  // 账本条目永久保留。ADR-014 的销毁出口只销毁密钥、保留账本骨架。
+  PERMANENT_NON_DELETABLE = 2;
+  reserved 100 to 199;
+  // REVOCABLE / DELETABLE / SOFT_DELETE 永久保留。
+}
+
+message PermanenceAttestation {
+  string account_id = 1;
+  // MUST 同时包含 PERMANENT_IRREVOCABLE 与 PERMANENT_NON_DELETABLE (A4)。
+  repeated PermanenceClass classes = 2;
+  // 首次链接的账本序号。
+  uint64 first_write_seq = 3;
+  // 见证节点凭证。>= 2。
+  repeated dsf.framework.v1.CryptoProof witnesses = 4;
+  // 指向 Merkle checkpoint，证明账本完整性。
+  bytes checkpoint_ref = 5;
+  // 枚举中不存在的状态列表（供门禁/审计断言其为空）。
+  repeated string forbidden_states_absent = 6;
+  int64 attested_at_unix_ms = 7;
+  reserved 8 to 27;
+}
+
+message GetPermanenceAttestationRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string account_id = 2;
+  reserved 3 to 22;
+}
+
+message GetPermanenceAttestationResponse {
+  dsf.framework.v1.Meta meta = 1;
+  PermanenceAttestation attestation = 2;
+  reserved 3 to 22;
+}
+
+// ---------------------------------------------------------------------------
+// 模板与账户
+// ---------------------------------------------------------------------------
+
+message TemplateRef {
+  // 密文模板的 sha256，不是明文的摘要。
+  string template_id = 1;
+  bytes ciphertext_digest = 2;
+  string modality = 3;
+  uint32 version = 4;
+  int64 created_at_unix_ms = 5;
+  reserved 6 to 25;
+}
+
+// 已密封的模板集合。canonical_template_digest 是账户派生的唯一输入。
+// A6: 本 message 内不得出现 node_id / device_id / hardware 字段。
+message TemplateBundle {
+  bytes canonical_template_digest = 1;  // A1 派生输入
+  repeated TemplateRef templates = 2;
+  // DEK 加密 -> KEK 包裹 -> KEK 绑定 TEE。
+  dsf.storage.v1.SealedBlob sealed_bundle = 3;
+  string seal_alg = 4;  // FROZEN: AES-256-GCM | XChaCha20-Poly1305
+  TemplateCommitment commitment = 5;  // A2
+  bytes bundle_signature = 6;
+  reserved 7 to 26;
+}
+
+enum AccountEntryKind {
+  ENTRY_UNKNOWN = 0;
+  ENTRY_LINK = 1;
+  ENTRY_AUGMENT = 2;
+  ENTRY_WITNESS = 3;
+  // ENTRY_DELETE / ENTRY_REVOKE / ENTRY_UNLINK 永久保留于 100-199 (A5)。
+  reserved 100 to 199;
+}
+
+message AccountLedgerEntry {
+  uint64 seq = 1;
+  bytes entry_digest = 2;
+  bytes prev_entry_digest = 3;
+  // >= 2 个不同节点凭证签名才视为 settled。
+  repeated dsf.framework.v1.CryptoProof witnesses = 4;
+  AccountEntryKind kind = 5;
+  int64 written_at_unix_ms = 6;
+  reserved 7 to 26;
+}
+
+message Account {
+  string account_id = 1;
+  TemplateBundle template_bundle = 2;
+  // 该枚举无 REVOKED / DELETED 值 (F-05)。
+  dsf.account_state.v1.AccountState state = 3;
+  int64 first_linked_unix_ms = 4;
+  repeated AccountLedgerEntry ledger = 5;
+  // 冻结派生算法标识，供审计与门禁比对。
+  string derivation_alg = 6;
+  bytes account_signature = 7;
+  // A4
+  PermanenceAttestation permanence = 8;
+  // A3：辅助数据与模板分离存储，绝不参与派生。
+  repeated AuxiliaryData auxiliary = 9;
+  reserved 10 to 29;
+}
+
+// ---------------------------------------------------------------------------
+// 解析 / 查询 / 增强
+// ---------------------------------------------------------------------------
+
+message ResolveAccountRequest {
+  dsf.framework.v1.Meta meta = 1;
+  // 由服务端从推理结果导出，不由客户端给出 (framework.proto R4)。
+  bytes canonical_template_digest = 2;
+  // 该 digest 来自本节点一次真实管道运行的证明。
+  dsf.framework.v1.CryptoProof pipeline_proof = 3;
+  reserved 4 to 23;
+}
+
+message ResolveAccountResponse {
+  dsf.framework.v1.Meta meta = 1;
+  // 缺失即无账户。客户端 MUST NOT 重试或自行构造身份。
+  Account account = 2;
+  bool exists = 3;
+  // 本地副本落后，服务端正在与见证方对账。
+  bool pending_reconciliation = 4;
+  dsf.framework.v1.Error error = 5;
+  reserved 6 to 25;
+}
+
+message GetAccountRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string account_id = 2;
+  reserved 3 to 22;
+}
+
+message GetAccountResponse {
+  dsf.framework.v1.Meta meta = 1;
+  Account account = 2;
+  reserved 3 to 22;
+}
+
+message GetAccountHistoryRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string account_id = 2;
+  uint64 from_seq = 3;
+  uint32 page_size = 4;
+  reserved 5 to 24;
+}
+
+message GetAccountHistoryResponse {
+  dsf.framework.v1.Meta meta = 1;
+  repeated AccountLedgerEntry entries = 2;
+  uint64 total_entries = 3;
+  reserved 4 to 23;
+}
+
+// 增强 = 为已存在账户增加/刷新证据。永不创建新 account_id。
+message AugmentAccountRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string account_id = 2;
+  dsf.storage.v1.SealedBlob new_template_blob = 3;
+  repeated dsf.capture.v1.Modality modalities = 4;
+  // 若使用了分片集合，则给出集合引用 (与 auto_register.proto 联动)。
+  string shard_set_id = 5;
+  reserved 6 to 25;
+}
+
+message AugmentAccountResponse {
+  dsf.framework.v1.Meta meta = 1;
+  bool accepted = 2;
+  string account_id = 3;
+  uint32 resulting_template_versions = 4;
+  dsf.framework.v1.Error error = 5;
+  reserved 6 to 25;
+}
+
+// 用户自查：系统对我持有哪些数据、按什么保留策略保存。
+message GetAccountDisclosureRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string account_id = 2;
+  reserved 3 to 22;
+}
+
+message AccountDisclosure {
+  string account_id = 1;
+  repeated AuxiliaryData auxiliary = 2;
+  PermanenceAttestation permanence = 3;
+  // ADR-014 出口: 去标识化状态。永不为 DELETED。
+  DeidentificationState deidentification = 4;
+  // 用户可导出自身记录的引用。
+  string export_ref = 5;
+  reserved 6 to 25;
+}
+
+enum DeidentificationState {
+  DEID_UNKNOWN = 0;
+  // 未触发销毁。
+  DEID_NOT_TRIGGERED = 1;
+  // 数据主密钥已销毁 -> 内容不可解密。账本骨架与 account_id 保留。
+  DEID_KEY_DESTROYED = 2;
+  reserved 100 to 199;
+  // DEID_DELETED / DEID_REVOKED 永久保留 (F-05)。
+}
+
+message GetAccountDisclosureResponse {
+  dsf.framework.v1.Meta meta = 1;
+  AccountDisclosure disclosure = 2;
+  reserved 3 to 22;
+}
+
+service AccountService {
+  rpc ResolveAccount(ResolveAccountRequest) returns (ResolveAccountResponse);
+  rpc GetAccount(GetAccountRequest) returns (GetAccountResponse);
+  rpc GetAccountHistory(GetAccountHistoryRequest) returns (GetAccountHistoryResponse);
+  rpc AugmentAccount(AugmentAccountRequest) returns (AugmentAccountResponse);
+
+  // 承诺 (A2)
+  rpc OpenCommitment(OpenCommitmentRequest) returns (OpenCommitmentResponse);
+  // 永久性 (A4)
+  rpc GetPermanenceAttestation(GetPermanenceAttestationRequest) returns (GetPermanenceAttestationResponse);
+  // 披露 (A4/ADR-014)
+  rpc GetAccountDisclosure(GetAccountDisclosureRequest) returns (GetAccountDisclosureResponse);
+
+  // 缺席即契约 (A5):
+  //   无 CreateAccount / DeleteAccount / RevokeAccount / UnlinkAccount /
+  //   ResetAccount / PurgeAccount / CancelAccount
+}

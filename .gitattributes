@@ -1,0 +1,47 @@
+# DisSleepyCat .gitattributes
+#
+# 强制 LF 换行（CR-005：报告必须 UTF-8 / LF）。
+# Windows 上 checkout 时转 CRLF 会导致 freeze.lock 哈希在跨平台协作时
+# 逐字节不一致 —— 而 freeze.lock 是**所有后续 PR 的自动裁判**，
+# 换行差异会让 GATE-12 在不同机器上给出不同结论。
+* text=auto eol=lf
+
+# Windows 批处理必须保留 CRLF
+*.bat  text eol=crlf
+
+# 明确标注为二进制的类型
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.zip   binary
+*.jar   binary
+*.apk   binary
+*.aab   binary
+*.so    binary
+*.keystore binary
+*.jks   binary
+*.p12   binary
+
+# 脚本与配置：明确 LF + 可执行位保留
+*.sh        text eol=lf
+*.kt        text eol=lf
+*.kts       text eol=lf
+*.proto     text eol=lf
+*.yaml      text eol=lf
+*.yml       text eol=lf
+*.json      text eol=lf
+*.md        text eol=lf
+*.txt       text eol=lf
+*.xml       text eol=lf
+*.toml      text eol=lf
+*.py        text eol=lf
+.gitignore      text eol=lf
+.gitattributes  text eol=lf
+freeze.lock     text eol=lf
+
+# 语言统计：冻结文档与门禁规则是核心资产
+framework/docs/** linguist-documentation
+reports/**      linguist-documentation
+*.md            linguist-documentation=false

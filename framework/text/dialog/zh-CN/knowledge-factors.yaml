@@ -1,0 +1,273 @@
+# 知识因子文案库 —— zh-CN —— PROJECT-009 / ADR-017
+#
+# 冻结面：**是**（ADR-017 §6「文案是冻结资产，不是代码常量」）
+# 落地依据：ADR-017 §6 存放路径 `framework/text/dialog/<locale>/`
+#
+# ## 本文件为何只有 T1（R17-C2）
+#
+# ADR-017 §2 的五类中：
+#   T1 早期共同经历    proximity_risk=PROXIMITY_LOW   ← 本文件收录
+#   T2 内部约定称呼/事物 PROXIMITY_LOW                ← **不收录**，见下
+#   T3 偏好型私人事实   PROXIMITY_CONDITIONAL         ← 不收录
+#   T4 自传性细节      PROXIMITY_CONDITIONAL         ← 不收录
+#   T5 环境绑定私人标记 PROXIMITY_HIGH                ← 不收录
+#
+# **T2 未实测旁听泄漏量前不入库**（R17-C2，PROJECT-001F F3）。
+#
+# ADR-017 §2 把 T2 标为 PROXIMITY_LOW，但 §理由明确写着：
+# "『说出答案对旁听者无用』是设计意图而非实测结论"。
+# 把设计意图当实测结论，就是把风险当已缓解。
+#
+# 因此本库首批**只收 T1**。T2 需先完成旁听泄漏实测
+# （记录样本数、泄漏条件、结论），再走 FROZEN-CHANGE 追加。
+#
+# ## 本库只提供"无标准答案"的问题（R17-C4 的另一面）
+#
+# 所有模板的 `answer_space` 都是**开放集**而非固定枚举。
+# 这样不存在"2 次尝试内暴力枚举完"的低熵问题（ADR-017 §3 禁止项）。
+
+version: 1
+frozen_by: PROJECT-009
+adr: ADR-017
+locale: zh-CN
+
+# R17-C3：P0 只冻结 zh-CN + en。此处必须恰好列这两个。
+active_locales:
+  - zh-CN
+  - en
+
+# 契约 KnowledgeFactor.entropy_floor_bits 下限（ADR-017 §4）。
+# 服务端 MUST 拒绝低于此值的因子（ERR_DIALOG_KNOWLEDGE_FACTOR_WEAK）。
+entropy_floor_bits: 12
+
+# R17-C4 的机器可判定形式：缺 locale 模板时**跳过该因子**。
+# 绝不使用机器翻译临时代替（机器翻译会静默改变熵与泄漏评估）。
+missing_locale_fallback: skip_factor
+
+# 本库收录的因子类型。T2 及以后**不得**在此出现（门禁强制）。
+included_factor_classes:
+  - T1
+
+# 首批条数上限（R17-C1）。达到上限需走 FROZEN-CHANGE 重新评估。
+max_templates_per_locale: 24
+
+# ---------------------------------------------------------------------------
+# T1 早期共同经历（公开知识，PROXIMITY_LOW）
+# ---------------------------------------------------------------------------
+#
+# 每个模板必须带：
+#   template_id        冻结 id，客户端只引用不自行拼装（ADR-017 §6 R6）
+#   factor_class       T1 / T2 / ...
+#   proximity_risk     PROXIMITY_LOW / CONDITIONAL / HIGH
+#   leak_measured      T2 类**必须**为 true 才可入库（R17-C2）
+#   entropy_bits       估计熵，>= entropy_floor_bits
+#   answer_space       答案空间类型；必须为开放集
+#   template_version   版本；轮换时新旧并存至少一个发布周期
+#
+templates:
+  - template_id: t1_shared_first_experience_type
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false          # T1 不要求实测（R17-C2 只约束 T2）
+    entropy_bits: 14
+    answer_space: open_set
+    template_version: 1
+    text: "你们最早一起做的那件事，大致属于哪一类？"
+
+  - template_id: t1_shared_history_period
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们认识的那段时间，大概是在什么阶段？"
+
+  - template_id: t1_shared_setting_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们第一次一起待的地方，大致是什么类型的场合？"
+
+  - template_id: t1_shared_activity_category
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 14
+    answer_space: open_set
+    template_version: 1
+    text: "你们最早一起参与的那类活动，大致是什么性质？"
+
+  - template_id: t1_shared_transition_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们之间发生过的那次变化，主要属于哪一类？"
+
+  - template_id: t1_shared_place_category
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们最常一起出现的场所，大致属于哪一类？"
+
+  - template_id: t1_shared_season_period
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们那段共同经历主要发生在哪个时段？"
+
+  - template_id: t1_shared_group_size
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们最初一起参与的那类事情，通常有几个人？"
+
+  - template_id: t1_shared_communication_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们最初是怎么开始互相联系的？"
+
+  - template_id: t1_shared_environment_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们共同活动的环境大致是哪一种？"
+
+  - template_id: t1_shared_timing_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们一起做事的节奏更接近哪一类？"
+
+  - template_id: t1_shared_learning_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们最早一起接触的东西属于哪一类？"
+
+  - template_id: t1_shared_weather_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们多数共同的回忆发生在怎样的天气条件下？"
+
+  - template_id: t1_shared_transport_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们一起出行时主要依靠哪一类方式？"
+
+  - template_id: t1_shared_occasion_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们最初一起出席的那类场合是什么性质？"
+
+  - template_id: t1_shared_hobby_family
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们共同的兴趣大致属于哪一类？"
+
+  - template_id: t1_shared_problem_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们最初一起应对的那类问题是什么性质？"
+
+  - template_id: t1_shared_media_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们最早一起接触的内容属于哪一类？"
+
+  - template_id: t1_shared_distance_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们最初的关系更接近哪种距离？"
+
+  - template_id: t1_shared_rhythm_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们共事的频率大致是怎样的？"
+
+  - template_id: t1_shared_role_pattern
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "在那段共同经历里，你们各自大致扮演哪类角色？"
+
+  - template_id: t1_shared_goal_kind
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 13
+    answer_space: open_set
+    template_version: 1
+    text: "你们最初共同想达成的是哪一类目标？"
+
+  - template_id: t1_shared_season_milestone
+    factor_class: T1
+    proximity_risk: PROXIMITY_LOW
+    leak_measured: false
+    entropy_bits: 12
+    answer_space: open_set
+    template_version: 1
+    text: "你们共同经历里的第一个重要节点发生在什么时节？"

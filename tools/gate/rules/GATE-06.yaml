@@ -1,0 +1,155 @@
+gate: GATE-06
+title: 管道级序与 trace 贯通
+
+# ADR-002 (F-08/F-09)。五级固定、单向、不可跳级、trace 全程贯通。
+
+rules:
+  # --- 不可跳级：跨级类型不得出现在错误的服务里 ---
+  - id: G06-001
+    check: regex_absent
+    files: [proto/account/v1/account.proto]
+    pattern: '\bdsf\.capture\.v1\.CaptureFrame\b'
+    severity: block
+  - id: G06-002
+    check: regex_absent
+    files: [proto/identification/v1/identification.proto]
+    pattern: '\bdsf\.storage\.v1\.(SealedBlob|LedgerEntry)\b'
+    severity: block
+  - id: G06-003
+    check: regex_absent
+    files: [proto/auto_register/v1/auto_register.proto]
+    pattern: '\bdsf\.identification\.v1\.'
+    severity: block
+  - id: G06-004
+    check: regex_absent
+    files: [proto/dialog/v1/dialog.proto]
+    pattern: '\bdsf\.(capture|storage|account_state|account)\.v1\.'
+    severity: block
+  - id: G06-005
+    check: regex_absent
+    files: [proto/passive/v1/passive.proto]
+    pattern: '\bdsf\.(capture|storage|identification)\.v1\.'
+    severity: block
+
+  # --- 帧不可明文落盘 / 明文不过网 (F-09) ---
+  - id: G06-010
+    check: field_absent
+    files: [proto/capture/v1/capture.proto]
+    message: CaptureFrame
+    field: frame_plaintext
+    severity: block
+  - id: G06-011
+    check: field_absent
+    files: [proto/capture/v1/capture.proto]
+    message: CaptureFrame
+    field: raw_frame
+    severity: block
+  - id: G06-012
+    check: regex_present_raw
+    files: [proto/capture/v1/capture.proto]
+    pattern: 'bytes\s+frame_aad\s*=\s*\d+;'
+    severity: block
+  - id: G06-013
+    check: regex_present
+    files: [proto/capture/v1/capture.proto]
+    pattern: '防止帧被搬到别的模态或时槽'
+    severity: block
+
+  # --- 不确定必须显式，禁止 top-1 回退 ---
+  - id: G06-020
+    check: constant_present
+    files: [proto/identification/v1/identification.proto]
+    literal: 'ID_AMBIGUOUS = 2;'
+    severity: block
+  - id: G06-021
+    check: constant_present
+    files: [proto/identification/v1/identification.proto]
+    literal: 'ID_VERIFICATION_REQUIRED = 4;'
+    severity: block
+  - id: G06-022
+    check: proto_rpc_absent
+    files: [proto/identification/v1/identification.proto]
+    rpc: Top1Fallback
+    severity: block
+  - id: G06-023
+    check: regex_present_raw
+    files: [proto/identification/v1/identification.proto]
+    pattern: 'ID_TOP1_FALLBACK'
+    severity: block
+
+  # --- 客户端不得断言服务端状态 (R4) ---
+  - id: G06-030
+    check: proto_rpc_absent
+    files: [proto/auto_register/v1/auto_register.proto]
+    rpc: Commit
+    severity: block
+  - id: G06-031
+    check: proto_rpc_absent
+    files: [proto/auto_register/v1/auto_register.proto]
+    rpc: Promote
+    severity: block
+  - id: G06-032
+    check: proto_rpc_absent
+    files: [proto/auto_register/v1/auto_register.proto]
+    rpc: Finalize
+    severity: block
+  - id: G06-033
+    check: proto_rpc_absent
+    files: [proto/auto_register/v1/auto_register.proto]
+    rpc: SetPhase
+    severity: block
+  - id: G06-034
+    check: field_absent
+    files: [proto/auto_register/v1/auto_register.proto]
+    message: ReportObservationRequest
+    field: phase
+    severity: block
+
+  # --- trace 贯通：五级消息必须带 Meta ---
+  - id: G06-040
+    check: regex_present
+    files: [proto/capture/v1/capture.proto]
+    pattern: 'dsf\.framework\.v1\.Meta\s+meta\s*=\s*\d+;'
+    severity: block
+  - id: G06-041
+    check: regex_present
+    files: [proto/auto_register/v1/auto_register.proto]
+    pattern: 'dsf\.framework\.v1\.Meta\s+meta\s*=\s*\d+;'
+    severity: block
+  - id: G06-042
+    check: regex_present
+    files: [proto/identification/v1/identification.proto]
+    pattern: 'dsf\.framework\.v1\.Meta\s+meta\s*=\s*\d+;'
+    severity: block
+  - id: G06-043
+    check: regex_present
+    files: [proto/account/v1/account.proto]
+    pattern: 'dsf\.framework\.v1\.Meta\s+meta\s*=\s*\d+;'
+    severity: block
+  - id: G06-044
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'string trace_id = 7;'
+    severity: block
+  - id: G06-045
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_PIPELINE_TRACE_BROKEN = 31;'
+    severity: block
+
+  # --- 分片提交完整性 (R2) ---
+  - id: G06-050
+    check: regex_present_raw
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'ERR_SHARD_SET_INCOMPLETE\s*=\s*\d+;'
+    severity: block
+  - id: G06-051
+    check: message_present
+    files: [proto/auto_register/v1/auto_register.proto]
+    message: TemplateShard
+    severity: block
+  - id: G06-052
+    check: proto_rpc_present
+    files: [proto/auto_register/v1/auto_register.proto]
+    rpc: CompleteShardSet
+    severity: block

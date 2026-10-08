@@ -1,0 +1,67 @@
+# PROJECT-001 / buf workspace 配置 (B2)  —— 位于仓库根
+#
+# 为何在仓库根而不是 tools/contract/ (DECISION-002, 需 ARCH 确认):
+#   buf v2 拒绝 "module path is outside the context directory"。
+#   契约根是 proto/, 配置若放在 tools/contract/ 则无法指向 proto/。
+#   可选方案对比:
+#     (a) 仓库根 buf.yaml, module path = proto      <- 本次采用
+#     (b) proto/buf.yaml, module path = .           <- 会把工具配置塞进冻结区
+#     (c) tools/contract/buf.yaml + 符号链接        <- 引入链接解析歧义
+#   (a) 不污染冻结区、不用符号链接，且 buf 工作区语义本就是仓库级。
+#
+# 工具链版本冻结 (B1/B2):
+#   protoc  36.2  (libprotoc 36.2)
+#   buf     1.73.0
+# 二进制 sha256 见 framework/freeze/freeze.lock 的 toolchain 段。
+# 版本升级属冻结面变更: 需 FROZEN-CHANGE + ARCH 双签 + 重跑全部 fixture。
+#
+# DECISION-003: lint 豁免策略 (需 ARCH 确认)
+#   buf STANDARD 中有两条纯风格规则与本项目的**已冻结命名语义**直接冲突。
+#   本项目选择豁免风格规则、保留全部正确性规则，并额外用
+#   `buf breaking --against` 作为真正的线上兼容性裁判。
+
+version: v2
+
+modules:
+  - path: proto
+
+lint:
+  use:
+    - STANDARD
+  except:
+    # --- CR-003 风格豁免（有理由，非便利性豁免）---
+    #
+    # 1) ENUM_VALUE_PREFIX / ENUM_ZERO_VALUE_SUFFIX
+    #    本项目枚举值按**领域含义**命名（ACCOUNT_ABSENT、FACTOR_FACE、
+    #    REQ_NONE），而非按枚举类型名重复前缀（ACCOUNT_STATE_ABSENT）。
+    #    这些名字已进入 10 份 ADR 与冻结文档；改名属于纯语义无变化的
+    #    大范围重命名，会造成文档与契约不一致。
+    #    实际风险（拼错前缀导致 wire 冲突）由 buf breaking FILE 规则兜底。
+    - ENUM_VALUE_PREFIX
+    - ENUM_ZERO_VALUE_SUFFIX
+    #
+    # 2) PACKAGE_DIRECTORY_MATCH
+    #    本项目按 <domain>/v1 组织，major 编入目录与包名，
+    #    而 buf 默认期望 <package path>/<package name> 一致。
+    - PACKAGE_DIRECTORY_MATCH
+    #
+    # 3) RPC_REQUEST_STANDARD_NAME / RPC_RESPONSE_STANDARD_NAME /
+    #    RPC_REQUEST_RESPONSE_UNIQUE
+    #    本项目统一 <Verb><Noun>Request / <Verb><Noun>Response
+    #    （例 GetCapturePolicyRequest），buf 默认要求 RPC<Name>Request。
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE
+  disallow_comment_ignores: true
+
+breaking:
+  # FILE 级别：字段号复用/删除、改类型、改包名、改字段名都被判为 breaking。
+  # 这是本项目真正依赖的兼容性裁判（ADR-010 R1/R2/R3）。
+  use:
+    - FILE
+  # 破坏性变更必须走 dsf.<domain>.v2 并行包 (ADR-010 F-13 / 契约规则 R3)，
+  # 而不是在此处被放行。ignore 永远保持为空。
+  ignore: []
+
+# 生成配置: tools/contract/buf.gen.yaml
+# PROJECT-001 不执行代码生成 (见 tools/contract/generate.sh 双闸门)。

@@ -1,0 +1,81 @@
+# PROJECT-001 / EasyTier 拓扑校验规则
+# 被 network/easytier/verify-topology.sh 执行；静态部分由 GATE-03/GATE-04 调用。
+# 依据 ADR-004 (F-10/F-11) 与 framework/docs/PROJECT-000/03-easytier-topology.md
+
+rules_version: 1
+frozen_by: PROJECT-001
+
+modes:
+  # 只校验冻结参数与文档一致性。不需要真实节点，可在任意环境运行（含 CI）。
+  static-params:
+    description: 校验冻结参数文件、拓扑文档、门禁规则三方一致
+    requires_devices: false
+  # 真实拓扑验收。需要 --topology T1|T2|T3 与已部署节点。
+  live:
+    description: 真实多设备拓扑验收
+    requires_devices: true
+
+topologies:
+  T1:
+    name: 三设备最小可用基线
+    devices: 3
+    nat_profiles: [residential, symmetric]
+    checks:
+      - id: T1-1
+        desc: 三节点虚拟 IP 均落在 10.144.144.2-254 且无重复
+      - id: T1-2
+        desc: 两两之间存在 mTLS 通道（3 条 peer 关系）
+      - id: T1-3
+        desc: 对称 NAT 打洞失败时经网内 relay；relay 端点在 10.144.144.0/24
+      - id: T1-4
+        desc: 无 exit node / 子网代理路由
+      - id: T1-5
+        desc: 抓包：隧道外无可读明文
+      - id: T1-6
+        desc: channel_binding 两端一致且每次不同
+      - id: T1-7
+        desc: 断开 Node C 后 A/B 仍可识别（账本副本可用）
+      - id: T1-8
+        desc: 三节点同时断网恢复后 merkle_root 收敛一致
+  T2:
+    name: 四设备异构 NAT（对抗）
+    devices: 4
+    nat_profiles: [full_cone, symmetric, carrier_cgnat]
+    checks:
+      - id: T2-1
+        desc: CGNAT 节点能入网（打洞或网内 relay）
+      - id: T2-2
+        desc: 无 StrongBox 节点 capability 带 degraded 标记
+      - id: T2-3
+        desc: 账户级签名未分配到无 StrongBox 节点
+      - id: T2-4
+        desc: 任一节点离线其余仍可用 L0/L1
+      - id: T2-5
+        desc: 能力分区恢复后无双写（first-witness 胜出）
+      - id: T2-6
+        desc: 虚拟 IP 冲突时该节点拒绝上线并非模态提示
+  T3:
+    name: per-deployment secret 轮换（不得影响账户）
+    devices: 3
+    checks:
+      - id: T3-1
+        desc: 轮换期间无账户不可用、无 AccountState 退化
+      - id: T3-2
+        desc: 旧 secret 无法建立任何 peer 关系
+      - id: T3-3
+        desc: secret 不出现在日志/崩溃报告/配置快照
+      - id: T3-4
+        desc: 另一部署的 secret 无法入本部署
+
+secret_policy:
+  mode: per-deployment
+  min_entropy_bytes: 32
+  default_allowed: false
+  distribution: out-of-band-manual          # 禁止命令行传参（shell history）
+  on_ci_missing: skip-and-report            # 禁止用默认值"跑通"
+  enforced_by: [GATE-04]
+
+# 拓扑验收在 CI 中的降级策略（关键：不得用默认值假装通过）
+ci_behaviour:
+  if_no_devices: report SKIPPED with reason; gate GATE-03/GATE-04 (静态部分) 仍必须 PASS
+  forbidden: 使用默认 secret 使 live 检查"通过"

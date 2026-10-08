@@ -1,0 +1,7 @@
+modules:
+  - app/androidApp
+  - app/frontend-core
+  - app/shared
+  - app/webApp
+  - core
+  - server

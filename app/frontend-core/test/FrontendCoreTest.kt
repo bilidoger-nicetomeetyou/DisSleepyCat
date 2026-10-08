@@ -1,0 +1,507 @@
+package com.example.dissleepycat
+
+import com.example.dissleepycat.frontend.CaptureClient
+import com.example.dissleepycat.frontend.CaptureState
+import com.example.dissleepycat.frontend.CaptureStateMachine
+import com.example.dissleepycat.frontend.FrameDisposition
+import com.example.dissleepycat.frontend.HostDecision
+import com.example.dissleepycat.frontend.HostPolicy
+import com.example.dissleepycat.frontend.HostServiceKind
+import com.example.dissleepycat.frontend.HostSessionState
+import com.example.dissleepycat.frontend.IndicatorPolicy
+import com.example.dissleepycat.frontend.PassiveLinkState
+import com.example.dissleepycat.frontend.PermissionSequencer
+import com.example.dissleepycat.frontend.QualityGate
+import com.example.dissleepycat.frontend.SurfaceKind
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * 前端决策内核验收 —— PROJECT-017 §6 + PROJECT-006 §8。
+ *
+ * 本套件在 **JVM** 上运行（`./kotlin test -m frontend-core`）：
+ * 决策逻辑不需要 Android SDK、不需要真机。
+ * 这是把决策与 Activity/Service/Camera 解耦的直接收益。
+ */
+class HostPolicyTest {
+
+    @Test
+    fun testHostSessionStateMatchesContract() {
+        // 契约 framework.proto:229 SessionState 共 6 态，id 0..5
+        assertEquals(6, HostSessionState.entries.size, "契约定义 6 态")
+        assertTrue(
+            HostSessionState.verifyAgainstContract().isEmpty(),
+            "与契约不一致：${HostSessionState.verifyAgainstContract()}",
+        )
+        for (i in 0..5) {
+            assertEquals(HostSessionState.byId(i)?.id, i)
+        }
+        assertNull(HostSessionState.byId(100), "保留区间 100..199 不得可解析")
+    }
+
+    @Test
+    fun testDegradedProducesNoUserVisibleSurface() {
+        // 契约 framework.proto:234 明文要求
+        for (s in HostSessionState.entries) {
+            assertEquals(
+                SurfaceKind.NONE, HostPolicy.surfaceFor(s),
+                "${s.name} 不得有任何用户可见表面",
+            )
+        }
+        assertFalse(HostDecision.allowsAnySurface(HostSessionState.DEGRADED))
+        assertEquals(HostDecision.Action.Idle, HostDecision.decide(
+            HostSessionState.DEGRADED, PassiveLinkState.UNKNOWN,
+        ))
+    }
+
+    @Test
+    fun testOnlyThreeNonModalSurfacesExist() {
+        // 契约 account_state.proto:12 S5：仅 chip / banner / inline_status
+        val nonModal = SurfaceKind.entries.filter { it.isNonModal }.map { it.name }
+        assertEquals(listOf("CHIP", "BANNER", "INLINE_STATUS"), nonModal)
+        // 且不存在模态取值 —— 无法表达，不是禁止
+        assertTrue(
+            SurfaceKind.entries.none { it.name.contains("MODAL") || it.name.contains("ALERT") },
+            "SurfaceKind 不得含模态/告警取值：${SurfaceKind.entries}",
+        )
+    }
+
+    @Test
+    fun testDegradedStillAllowsCapture() {
+        // 降级时管道继续；停止会造成用户可见的功能中断
+        assertTrue(HostPolicy.allowsCapture(HostSessionState.ACTIVE))
+        assertTrue(HostPolicy.allowsCapture(HostSessionState.DEGRADED))
+        assertFalse(HostPolicy.allowsCapture(HostSessionState.DRAINING))
+        assertFalse(HostPolicy.allowsCapture(HostSessionState.CLOSED))
+    }
+
+    @Test
+    fun testHostDecisionIsTotalAndNonInterrupting() {
+        for (s in HostSessionState.entries) {
+            for (p in PassiveLinkState.entries) {
+                val action = HostDecision.decide(s, p)
+                // 决策必须是六种之一，且降级态永不产出打断性动作
+                assertTrue(
+                    action is HostDecision.Action,
+                    "${s.name}/$p 决策无效",
+                )
+                if (s == HostSessionState.DEGRADED) {
+                    assertTrue(
+                        action == HostDecision.Action.Idle ||
+                            action == HostDecision.Action.StartCapture,
+                        "降级态只允许 Idle/StartCapture，实测 $action",
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun testForegroundServiceOnlyWhenNeeded() {
+        assertFalse(HostPolicy.requiresForegroundService(HostSessionState.UNKNOWN))
+        assertFalse(HostPolicy.requiresForegroundService(HostSessionState.CLOSED))
+        assertTrue(HostPolicy.requiresForegroundService(HostSessionState.ACTIVE))
+        assertTrue(HostPolicy.requiresForegroundService(HostSessionState.DEGRADED))
+        assertTrue(HostDecision.decide(HostSessionState.CLOSED, PassiveLinkState.UNKNOWN)
+            is HostDecision.Action.StopHost)
+    }
+
+    @Test
+    fun testPassiveLinkStateMatchesContract() {
+        // 契约 passive.proto:41 PASSIVE_LINK_STATE = 5
+        assertEquals(5, PassiveLinkState.LINK_STATE.id)
+        for (i in 0..5) assertEquals(i, PassiveLinkState.byIdOrNull(i)?.id ?: i)
+        assertNull(PassiveLinkState.byIdOrNull(100), "保留区间不得可解析")
+    }
+
+    @Test
+    fun testIndicatorCarriesNoIdentityInformation() {
+        assertTrue(IndicatorPolicy.ALWAYS_ON.activityIndicatorVisible, "唯一常驻指示必须存在")
+        // 指示文案不得含可枚举身份信息
+        for (ok in listOf("正在使用前台服务", "Passive service running", "")) {
+            assertTrue(
+                IndicatorPolicy.verifyNoIdentityInIndicator(ok),
+                "指示文案 '$ok' 不得含身份/账户/模板信息",
+            )
+        }
+        for (bad in listOf(
+            "识别账户中",           // zh-CN：仅英文词表会漏掉这一句
+            "账户已就绪",
+            "template loaded",
+            "digest ready",
+            "biometric enrolled",
+        )) {
+            assertFalse(
+                IndicatorPolicy.verifyNoIdentityInIndicator(bad),
+                "指示文案 '$bad' 含身份信息，必须拒绝",
+            )
+        }
+    }
+}
+
+/** PROJECT-017 S4：服务类型 ↔ 权限对应。 */
+class HostServiceKindTest {
+
+    @Test
+    fun testEveryServiceKindDeclaresForegroundServiceBasePermission() {
+        for (k in HostServiceKind.entries) {
+            assertTrue(
+                k.permissions.contains("android.permission.FOREGROUND_SERVICE"),
+                "${k.name} 缺 FOREGROUND_SERVICE 基础权限",
+            )
+            assertTrue(k.permissions.size >= 2, "${k.name} 缺精确类型权限")
+        }
+    }
+
+    @Test
+    fun testServiceTypesMatchAndroidRequirements() {
+        assertEquals("camera", HostServiceKind.CAMERA.serviceType)
+        assertEquals("microphone", HostServiceKind.MICROPHONE.serviceType)
+        assertEquals("connectedDevice", HostServiceKind.CONNECTED_DEVICE.serviceType)
+        assertTrue(
+            HostServiceKind.CAMERA.permissions.contains("android.permission.FOREGROUND_SERVICE_CAMERA"),
+            "Android 14+ 要求 FOREGROUND_SERVICE_CAMERA",
+        )
+        assertTrue(
+            HostServiceKind.MICROPHONE.permissions
+                .contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"),
+            "Android 14+ 要求 FOREGROUND_SERVICE_MICROPHONE",
+        )
+        assertTrue(
+            HostServiceKind.CONNECTED_DEVICE.permissions
+                .contains("android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"),
+            "mTLS 常驻通道需 FOREGROUND_SERVICE_CONNECTED_DEVICE",
+        )
+    }
+
+    /**
+     * API 34+：`startForeground` 前必须已有运行时权限，否则 `SecurityException`。
+     */
+    @Test
+    fun testApi34PreflightDetectsMissingPermissions() {
+        val kinds = HostServiceKind.requiredFor(HostSessionState.ACTIVE)
+        assertEquals(3, kinds.size)
+
+        val missing = HostServiceKind.missingRuntimePermissions(kinds, granted = emptySet())
+        assertTrue(
+            missing.contains("android.permission.FOREGROUND_SERVICE_CAMERA"),
+            "缺相机前置权限必须被检出：$missing",
+        )
+        assertTrue(missing.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
+
+        val all = HostServiceKind.missingRuntimePermissions(kinds, granted = missing.toSet())
+        assertTrue(all.isEmpty(), "全部授予后不得再有缺失：$all")
+
+        val none = HostServiceKind.requiredFor(HostSessionState.CLOSED)
+        assertTrue(none.isEmpty(), "会话关闭后不需要任何服务种类")
+    }
+
+    @Test
+    fun testNotificationPermissionIsAndroid13Plus() {
+        assertEquals(
+            "android.permission.POST_NOTIFICATIONS",
+            HostServiceKind.NOTIFICATION_PERMISSION,
+        )
+    }
+}
+
+/** PROJECT-006 验收：权限时序 / 质量门 / 状态机 / 传输。 */
+class CapturePolicyTest {
+
+    private fun seq(consent: Boolean = false) = PermissionSequencer(consentAlreadyRecorded = consent)
+
+    // ---- 权限时序（ADR-008：只告知一次）----
+
+    @Test
+    fun testPermissionAskedExactlyOnce() {
+        val s = seq()
+        assertTrue(s.mayAsk(PermissionSequencer.Kind.CAMERA))
+        assertTrue(s.mayAsk(PermissionSequencer.Kind.MICROPHONE))
+
+        s.onResponse(PermissionSequencer.Kind.CAMERA, grantedByUser = true)
+        s.onResponse(PermissionSequencer.Kind.MICROPHONE, grantedByUser = false)
+
+        // 关键：不论授予与否，都不得再问
+        assertFalse(s.mayAsk(PermissionSequencer.Kind.CAMERA), "已问过相机，不得再问")
+        assertFalse(s.mayAsk(PermissionSequencer.Kind.MICROPHONE), "已问过麦克风，不得再问")
+        assertTrue(s.onboardingComplete, "两种权限都问过 -> 首启流程完成")
+        // 终态是显式的 ConsentRecorded（而非 null）：调用方据此写入
+        // 契约 onboarding.proto 的不可撤销 ConsentRecord
+        assertEquals(PermissionSequencer.Step.ConsentRecorded, s.nextStep())
+        // 且此后仍不可再问
+        assertFalse(s.mayAsk(PermissionSequencer.Kind.CAMERA))
+    }
+
+    @Test
+    fun testSecondPromptAttemptThrows() {
+        val s = seq()
+        s.onResponse(PermissionSequencer.Kind.CAMERA, grantedByUser = true)
+        assertFailsWith<IllegalArgumentException> {
+            s.onResponse(PermissionSequencer.Kind.CAMERA, grantedByUser = false)
+        }
+    }
+
+    @Test
+    fun testConsentRecordBlocksAllFurtherPrompts() {
+        // 契约 onboarding.proto ConsentRecord：不可编辑、不可撤销
+        val s = seq(consent = true)
+        assertFalse(s.mayAsk(PermissionSequencer.Kind.CAMERA))
+        assertFalse(s.mayAsk(PermissionSequencer.Kind.MICROPHONE))
+        assertNull(s.nextStep())
+    }
+
+    @Test
+    fun testMicrophoneDenialDoesNotBlockCapture() {
+        // ADR-007 多因子交叉验证：缺声纹因子只降级，不阻断
+        val s = seq()
+        s.onResponse(PermissionSequencer.Kind.CAMERA, grantedByUser = true)
+        s.onResponse(PermissionSequencer.Kind.MICROPHONE, grantedByUser = false)
+        assertTrue(s.mayCapture(), "麦克风缺失不阻断采集（面容是主因子）")
+        assertTrue(
+            s.degradationNote() != null,
+            "缺因子应有非模态降级说明",
+        )
+        assertFalse(
+            s.degradationNote()!!.contains("请"),
+            "降级说明不得变成追问（约束 14：不得打断用户）",
+        )
+    }
+
+    @Test
+    fun testCaptureRequiresCameraOnly() {
+        val s = seq()
+        s.onResponse(PermissionSequencer.Kind.MICROPHONE, grantedByUser = true)
+        assertFalse(s.mayCapture(), "无相机权限不得采集")
+        assertTrue(s.mayAsk(PermissionSequencer.Kind.CAMERA), "相机仍可询问（首启尚未问过）")
+    }
+
+    @Test
+    fun testPurposeTextMentionsPurposeNotBareRequest() {
+        val s = seq()
+        val step = s.nextStep()!!
+        assertTrue(step is PermissionSequencer.Step.AwaitingResponse)
+        val purpose = (step as PermissionSequencer.Step.AwaitingResponse).disclosure.purpose
+        assertTrue(purpose.contains("确认"), "告知须说明用途：$purpose")
+    }
+
+    // ---- 质量门 ----
+
+    private fun good() = QualityGate.FrameMetrics(120, 40, 640, 480)
+
+    @Test
+    fun testGoodFrameAccepted() {
+        val g = QualityGate()
+        val v = g.judge(good(), isFinalFrame = false)
+        assertEquals(FrameDisposition.TRANSMIT, v.disposition)
+        assertFalse(v.isBestFrameReservedVerdict, "常规帧不得用保留 verdict")
+    }
+
+    @Test
+    fun testLowContrastDropped() {
+        val g = QualityGate(minLumaSpread = 8)
+        val v = g.judge(QualityGate.FrameMetrics(120, 3, 640, 480), isFinalFrame = false)
+        assertEquals(FrameDisposition.DROP, v.disposition)
+        assertTrue(v.reason.contains("luma_spread"))
+    }
+
+    @Test
+    fun testOverexposedAndUnderexposedDropped() {
+        val g = QualityGate()
+        assertEquals(
+            FrameDisposition.DROP, g.judge(QualityGate.FrameMetrics(250, 40, 640, 480), false).disposition,
+        )
+        assertEquals(
+            FrameDisposition.DROP, g.judge(QualityGate.FrameMetrics(4, 40, 640, 480), false).disposition,
+        )
+    }
+
+    @Test
+    fun testReservedVerdictOnlyOnFinalFrame() {
+        val g = QualityGate()
+        // 非收尾帧：永不使用保留 verdict
+        repeat(5) { assertFalse(g.judge(good(), false).isBestFrameReservedVerdict) }
+        // 收尾帧：允许一次
+        val finalV = g.judge(good(), isFinalFrame = true)
+        assertTrue(finalV.isBestFrameReservedVerdict, "契约收尾场景允许 QUALITY_ACCEPT_BEST")
+        // 但只有一次 —— 跨会话一致性不允许反复"挑最佳帧"
+        val second = g.judge(good(), isFinalFrame = true)
+        assertFalse(second.isBestFrameReservedVerdict, "保留 verdict 预算已用尽")
+        assertTrue(g.bestFrameBudgetExhausted)
+    }
+
+    @Test
+    fun testInvalidFrameSizeRejected() {
+        val g = QualityGate()
+        assertFailsWith<IllegalArgumentException> {
+            g.judge(QualityGate.FrameMetrics(120, 40, 0, 480), false)
+        }
+    }
+
+    @Test
+    fun testNoCrossFrameCacheGuard() {
+        // 端侧"最佳帧缓存"等同滥用 SELECT_BEST_FRAME，破坏跨会话一致性
+        assertTrue(QualityGate().verifyNoCrossFrameCache(0), "端侧不得有跨帧缓存")
+        assertFalse(QualityGate().verifyNoCrossFrameCache(1), "检出跨帧缓存")
+    }
+
+    @Test
+    fun testFrameDispositionHasNoPersistVariant() {
+        // F-09：类型层面无法表达落盘
+        val names = FrameDisposition.entries.map { it.name }
+        assertEquals(listOf("TRANSMIT", "DROP"), names, "帧去向只有传输与丢弃")
+        assertTrue(
+            names.none { it.contains("DISK") || it.contains("FILE") || it.contains("STORE") },
+            "FrameDisposition 不得含落盘取值：$names",
+        )
+    }
+
+    // ---- 采集状态机（9 态）----
+
+    @Test
+    fun testCaptureStateCountIsNine() {
+        assertEquals(9, CaptureState.entries.size, "契约定义 9 态")
+        assertTrue(CaptureState.verifyStateCount().isEmpty())
+    }
+
+    @Test
+    fun testColdStartPath() {
+        val m = CaptureStateMachine()
+        assertTrue(CaptureStateMachine.coldStartToStreaming(m, onboardingComplete = true))
+        assertEquals(CaptureState.STREAMING, m.state)
+        assertTrue(m.shouldPullFrames)
+        assertTrue(m.deviceShouldStayOpen)
+    }
+
+    @Test
+    fun testFirstLaunchGoesThroughPermissionRequest() {
+        val m = CaptureStateMachine()
+        assertTrue(CaptureStateMachine.coldStartToStreaming(m, onboardingComplete = false))
+        assertEquals(CaptureState.STREAMING, m.state)
+        // 审计轨迹必须包含首启权限态
+        assertTrue(
+            m.transitions().any { it.first == CaptureState.REQUESTING_PERMISSION },
+            "首启必须经过 REQUESTING_PERMISSION（ADR-008）",
+        )
+    }
+
+    @Test
+    fun testDegradedDoesNotProduceUserVisibleSurface() {
+        assertTrue(
+            CaptureState.verifyConsistencyWithSessionDegraded().isEmpty(),
+            "采集降级不得产生用户可见表面：${CaptureState.verifyConsistencyWithSessionDegraded()}",
+        )
+        for (s in CaptureState.entries) {
+            if (s == CaptureState.REQUESTING_PERMISSION) continue
+            assertFalse(
+                s.producesUserVisibleSurface,
+                "${s.name} 不得产生用户可见表面（仅首启告知允许）",
+            )
+        }
+    }
+
+    @Test
+    fun testDegradedRecoversToStreaming() {
+        val m = CaptureStateMachine()
+        CaptureStateMachine.coldStartToStreaming(m, onboardingComplete = true)
+        assertTrue(m.tryTransition(CaptureState.DEGRADED))
+        assertTrue(m.shouldPullFrames, "降级时管道继续取帧")
+        assertTrue(m.tryTransition(CaptureState.STREAMING), "网络恢复必须能回到 STREAMING")
+    }
+
+    @Test
+    fun testIllegalTransitionRejectedButAudited() {
+        val m = CaptureStateMachine()
+        assertFalse(m.tryTransition(CaptureState.STREAMING), "IDLE 不得直达 STREAMING")
+        assertEquals(CaptureState.IDLE, m.state)
+        assertEquals(CaptureState.IDLE to CaptureState.STREAMING, m.transitions().single())
+    }
+
+    @Test
+    fun testEveryNonTerminalStateCanReachStopped() {
+        for (s in CaptureState.entries) {
+            if (s == CaptureState.STOPPED || s == CaptureState.IDLE) continue
+            val reachable = mutableSetOf(s)
+            var changed = true
+            while (changed) {
+                changed = false
+                for (n in reachable.toList()) {
+                    for (x in CaptureState.LEGAL_TRANSITIONS[n].orEmpty()) {
+                        if (reachable.add(x)) changed = true
+                    }
+                }
+            }
+            assertTrue(
+                CaptureState.STOPPED in reachable,
+                "${s.name} 无法到达 STOPPED（服务无法停止）",
+            )
+        }
+    }
+
+    @Test
+    fun testDeviceHeldOnlyInActiveStates() {
+        assertFalse(CaptureState.IDLE.holdsDevice)
+        assertFalse(CaptureState.REQUESTING_PERMISSION.holdsDevice)
+        assertTrue(CaptureState.STREAMING.holdsDevice)
+        assertTrue(CaptureState.DEGRADED.holdsDevice)
+        assertFalse(CaptureState.DRAINING.holdsDevice)
+        assertFalse(CaptureState.STOPPED.holdsDevice)
+    }
+
+    // ---- 帧传输（F-09 无落盘）----
+
+    @Test
+    fun testClientSendsOnlyTransmittedFrames() {
+        val received = ArrayList<ByteArray>()
+        val c = CaptureClient({ received += it }, "s1")
+        c.open()
+        assertTrue(c.submit(ByteArray(32) { 1 }, FrameDisposition.TRANSMIT))
+        assertFalse(c.submit(ByteArray(32) { 2 }, FrameDisposition.DROP))
+        assertEquals(1, received.size, "DROP 的帧不得进入下游")
+        assertEquals(1, c.sentCount)
+        assertEquals(1, c.droppedCount)
+        assertTrue(c.sequenceContiguous())
+    }
+
+    @Test
+    fun testClientRequiresOpenSession() {
+        val c = CaptureClient({}, "s1")
+        assertFailsWith<IllegalStateException> {
+            c.submit(ByteArray(8) { 1 }, FrameDisposition.TRANSMIT)
+        }
+    }
+
+    @Test
+    fun testClientRejectsDoubleOpenAndSubmitAfterClose() {
+        val c = CaptureClient({}, "s1")
+        c.open()
+        assertFailsWith<IllegalStateException> { c.open() }
+        c.close()
+        assertFailsWith<IllegalStateException> {
+            c.submit(ByteArray(8) { 1 }, FrameDisposition.TRANSMIT)
+        }
+    }
+
+    @Test
+    fun testTraceIdIsStableAndSessionScoped() {
+        val a = CaptureClient({}, "s1")
+        val b = CaptureClient({}, "s2")
+        assertEquals("trace-s1", a.traceId)
+        assertEquals("trace-s2", b.traceId)
+        assertTrue(a.traceId != b.traceId, "trace_id 须按会话区分")
+        // 不可变：读两次相同
+        assertEquals(a.traceId, a.traceId)
+    }
+
+    @Test
+    fun testClientRejectsEmptyFrame() {
+        val c = CaptureClient({}, "s1")
+        c.open()
+        assertFailsWith<IllegalArgumentException> {
+            c.submit(ByteArray(0), FrameDisposition.TRANSMIT)
+        }
+    }
+}

@@ -1,0 +1,279 @@
+gate: GATE-07
+title: 非模态、无阻断结论、无枚举侧信道、无再提示、首启告知完整
+
+# ADR-007 (F-15/F-16) + ADR-008 (F-18) + ADR-009 (F-17) + 约束 10/12。
+# 本门禁覆盖"不打扰用户"与"不可撤销"两类对外承诺。
+
+rules:
+  # --- 无模态表面 ---
+  - id: G07-001
+    check: regex_absent
+    files: [app/**, modules/**]
+    pattern: '\bAlertDialog\b|\bModalBottomSheet\b'
+    severity: block
+  - id: G07-002
+    check: regex_absent
+    files: [proto/**]
+    pattern: '^\s*rpc\s+(ShowDialog|PromptUser|RequireModal|RequestForeground|ShowNotification|ShowOverlay|PresentModal|ForceForeground)\s*\('
+    severity: block
+  - id: G07-003
+    check: proto_field_present
+    files: [proto/dialog.proto]
+    message: DialogChallenge
+    field: modal_blocking
+    type: bool
+    severity: block
+  - id: G07-004
+    check: proto_field_present
+    files: [proto/dialog.proto]
+    message: DialogChallenge
+    field: requires_user_action
+    type: bool
+    severity: block
+  - id: G07-005
+    check: proto_field_present
+    files: [proto/onboarding.proto]
+    message: OnboardingNotice
+    field: modal_allowed
+    type: bool
+    severity: block
+  - id: G07-006
+    check: proto_field_present
+    files: [proto/auto_register.proto]
+    message: GetAugmentPlanResponse
+    field: modal_required
+    type: bool
+    severity: block
+  - id: G07-007
+    check: proto_field_present
+    files: [proto/identification.proto]
+    message: DialogTrigger
+    field: requires_modal_ack
+    type: bool
+    severity: block
+  - id: G07-008
+    check: proto_field_present
+    files: [proto/passive.proto]
+    message: PassiveTrigger
+    field: requires_modal_ack
+    type: bool
+    severity: block
+  - id: G07-009
+    check: regex_absent
+    files: [proto/dialog/v1/dialog.proto]
+    pattern: 'CHANNEL_MODAL|CHANNEL_SYSTEM_OVERLAY|CHANNEL_NOTIFICATION'
+    severity: block
+  - id: G07-010
+    check: proto_rpc_absent
+    files: [proto/passive/v1/passive.proto]
+    rpc: Notify
+    severity: block
+  - id: G07-011
+    check: proto_rpc_absent
+    files: [proto/passive/v1/passive.proto]
+    rpc: Interrupt
+    severity: block
+  - id: G07-012
+    check: proto_rpc_absent
+    files: [proto/passive/v1/passive.proto]
+    rpc: Lock
+    severity: block
+
+  # --- 提示表面白名单 (F-16) ---
+  - id: G07-020
+    check: proto_enum_present
+    files: [proto/account_state.proto]
+    enum: HintSurface
+    value: HINT_SURFACE_CHIP
+    severity: block
+  - id: G07-021
+    check: proto_enum_present
+    files: [proto/account_state.proto]
+    enum: HintSurface
+    value: HINT_SURFACE_BANNER
+    severity: block
+  - id: G07-022
+    check: proto_enum_present
+    files: [proto/account_state.proto]
+    enum: HintSurface
+    value: HINT_SURFACE_INLINE_STATUS
+    severity: block
+  - id: G07-023
+    check: regex_absent
+    files: [proto/account_state/v1/account_state.proto]
+    pattern: 'HINT_SURFACE_(DIALOG|ALERT|FULLSCREEN|SYSTEM_OVERLAY)\s*='
+    severity: block
+  - id: G07-024
+    check: regex_absent
+    files: [proto/account_state/v1/account_state.proto]
+    pattern: 'HINT_(BLOCKING|CRITICAL|MODAL)\s*='
+    severity: block
+
+  # --- 无阻断结论 (F-17) ---
+  - id: G07-030
+    check: proto_enum_value_absent
+    files: [proto/account_state/v1/account_state.proto]
+    value: OUTCOME_BLOCKED
+    severity: block
+  - id: G07-031
+    check: proto_enum_value_absent
+    files: [proto/account_state/v1/account_state.proto]
+    value: OUTCOME_DENIED
+    severity: block
+  - id: G07-032
+    check: proto_enum_value_absent
+    files: [proto/account_state/v1/account_state.proto]
+    value: OUTCOME_FORBIDDEN
+    severity: block
+  - id: G07-033
+    check: proto_rpc_absent
+    files: [proto/account_state/v1/account_state.proto]
+    rpc: SetState
+    severity: block
+  - id: G07-034
+    check: proto_rpc_absent
+    files: [proto/account_state/v1/account_state.proto]
+    rpc: ForceState
+    severity: block
+
+  # --- 无账户枚举侧信道 ---
+  - id: G07-040
+    check: field_absent
+    files: [proto/identification/v1/identification.proto]
+    message: CandidateHandle
+    field: account_id
+    severity: block
+  - id: G07-041
+    check: field_absent
+    files: [proto/identification/v1/identification.proto]
+    message: DialogTrigger
+    field: account_id
+    severity: block
+  - id: G07-042
+    check: field_absent
+    files: [proto/dialog/v1/dialog.proto]
+    message: SurvivingCandidate
+    field: account_id
+    severity: block
+  - id: G07-043
+    check: proto_field_present
+    files: [proto/identification.proto]
+    message: ScorePolicy
+    field: k_anonymity_floor
+    type: uint32
+    severity: block
+  - id: G07-044
+    check: field_absent
+    files: [proto/auto_register/v1/auto_register.proto]
+    message: UniquenessCheck
+    field: plaintext_template
+    severity: block
+
+  # --- 对话有界 + 知识因子熵下限 ---
+  - id: G07-050
+    check: proto_field_present
+    files: [proto/dialog.proto]
+    message: DialogChallenge
+    field: max_rounds
+    type: uint32
+    severity: block
+  - id: G07-051
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'ERR_DIALOG_KNOWLEDGE_FACTOR_WEAK'
+    severity: block
+  - id: G07-052
+    check: proto_field_present
+    files: [proto/dialog.proto]
+    message: KnowledgeFactor
+    field: entropy_floor_bits
+    type: uint32
+    severity: block
+
+  # --- 首启告知：一次、无再提示、含不可撤销声明 ---
+  - id: G07-060
+    check: proto_rpc_absent
+    files: [proto/onboarding/v1/onboarding.proto]
+    rpc: RePromptPermission
+    severity: block
+  - id: G07-061
+    check: proto_rpc_absent
+    files: [proto/onboarding/v1/onboarding.proto]
+    rpc: ShowConsentDialog
+    severity: block
+  - id: G07-062
+    check: proto_rpc_absent
+    files: [proto/onboarding/v1/onboarding.proto]
+    rpc: RevokeConsent
+    severity: block
+  - id: G07-063
+    check: proto_field_present
+    files: [proto/onboarding.proto]
+    message: ConsentRecord
+    field: includes_irrevocability_notice
+    type: bool
+    severity: block
+  - id: G07-064
+    check: proto_field_present
+    files: [proto/onboarding.proto]
+    message: ConsentRecord
+    field: claims_revocable
+    type: bool
+    severity: block
+  - id: G07-065
+    check: proto_field_present
+    files: [proto/onboarding.proto]
+    message: OnboardingNotice
+    field: revocable_claim_allowed
+    type: bool
+    severity: block
+  - id: G07-066
+    check: proto_field_present
+    files: [proto/onboarding.proto]
+    message: MarkOnboardingCompleteResponse
+    field: passive_mode_engaged
+    type: bool
+    severity: block
+
+  # --- 无静默写账户 ---
+  - id: G07-070
+    check: proto_field_present
+    files: [proto/storage.proto]
+    message: WriteAuthorization
+    field: authorization_token
+    type: bytes
+    severity: block
+  - id: G07-071
+    check: proto_rpc_absent
+    files: [proto/account/v1/account.proto]
+    rpc: SilentLink
+    severity: block
+
+  # --- ADR-017 签署条件在位（PROJECT-009 产出文案库后落地，PROJECT-001F F2/F6）---
+  #
+  # 前置已满足：framework/text/dialog/{zh-CN,en}/knowledge-factors.yaml 于 PROJECT-001F 产出。
+  # 这组规则回答：
+  #   R17-C1  每 locale 条数 <= 24
+  #   R17-C2  T2 类未实测旁听泄漏前不得入库
+  #   R17-C3  active_locales 只含 zh-CN / en
+  #   R17-C4  缺 locale 时跳过该因子，禁止机器翻译兜底
+  - id: G07-120
+    check: run_script
+    script: tools/gate/checks/knowledge-corpus.sh
+    timeout: 180
+    severity: block
+  - id: G07-121
+    check: constant_present
+    files: [framework/text/dialog/zh-CN/knowledge-factors.yaml, framework/text/dialog/en/knowledge-factors.yaml]
+    literal: 'missing_locale_fallback: skip_factor'
+    severity: block
+  - id: G07-122
+    check: constant_present
+    files: [framework/text/dialog/zh-CN/knowledge-factors.yaml, framework/text/dialog/en/knowledge-factors.yaml]
+    literal: 'max_templates_per_locale: 24'
+    severity: block
+  - id: G07-123
+    check: constant_present
+    files: [framework/text/dialog/zh-CN/knowledge-factors.yaml, framework/text/dialog/en/knowledge-factors.yaml]
+    literal: 'entropy_floor_bits: 12'
+    severity: block

@@ -1,0 +1,56 @@
+# R-07 状态棘轮（PROJECT-001C）
+#
+# 目的: 让"R-07 未获法务输入前不放行 PROJECT-008（8b）"成为可执行检查。
+# 原理同 R-10-STATUS.yaml: GATE-12 断言当前值，改动必须走 FROZEN-CHANGE。
+#
+# 关闭 R-07 的唯一合法顺序:
+#   1. LEGAL-R07 交付 L-01..L-12 逐条书面答复
+#   2. reports/LEGAL-R07.md 记录答复要点与结论
+#   3. 特别确认 L-04（保留索引是否仍属个人数据）与 L-05（密钥销毁是否构成有效删除）
+#   4. ADR-014 依据答复转 ACCEPTED（或明确标记为"约束冲突，需产品取舍"）
+#   5. 追加 FROZEN-CHANGE + ARCH/SEC 双签
+#   6. 修改本文件 legal_input_received: false -> true
+#   7. tools/freeze/refresh-lock.sh + tools/gate/gate.sh 全通过
+#   8. 同步更新 GATE-12 的 R-07 断言规则（G11-102）
+#
+# ⚠ L-04 的特殊处置:
+#   若法务要求销毁 canonical_template_digest，则与约束 7（不可重注册）正面冲突
+#   —— digest 销毁后该身份可被重新注册。此时不得由工程单方妥协，
+#   必须升级为 ARCH + 产品决策（用户明确的取舍），并新建 ADR 记录该取舍。
+
+r07:
+  description: 不可撤销性（F-05）与隐私删除权的正面冲突
+  severity: 高
+  probability: 高
+
+  # === 棘轮字段（GATE-12 G11-102 断言当前值）===
+  legal_input_received: false
+
+  # 待答复清单
+  checklist: framework/docs/legal/R-07-legal-review-checklist.md
+  questions: 12
+  critical_questions: [L-04, L-05]
+  report: reports/LEGAL-R07.md
+
+  # 已就绪的技术侧出口
+  technical_exit:
+    adr: framework/docs/adr/ADR-014-deidentification-key-destruction.md
+    layers:
+      L1_data_keys: 销毁（不可恢复）
+      L2_ledger_entries: 保留（append-only）
+      L3_identity_index: 保留（不可重分配）
+    new_terminal_state: ACCOUNT_DEIDENTIFIED
+    forbidden_claims: [DELETED, REVOKED]
+
+  # 被阻塞对象（精确到分段，避免整卡阻塞 R-10 关键路径）
+  blocked:
+    - card: PROJECT-008
+      segment: 8b
+      scope: 去标识化路径 / ACCOUNT_DEIDENTIFIED 相变 / GetAccountDisclosure / ADR-014 销毁
+      released_when: r07.legal_input_received == true
+  not_blocked:
+    - card: PROJECT-008
+      segment: 8a
+      note: 8a 由 R-10 而非 R-07 阻塞，不得因 R-07 而扩大阻塞范围
+    - card: PROJECT-012
+      note: 存储与派生，与 R-07 无关

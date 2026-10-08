@@ -1,0 +1,63 @@
+# PROJECT-001 / 端到端干跑规则
+# 被 tools/e2e/dryrun.sh 执行。依据 ADR-002 五级管道 + ADR-009 账户非门槛。
+#
+# 核心立场: 干跑验证的是"**无账户**时全流程可用且无打扰"。
+# 因为账户需数小时到数天（ADR-008），如果干跑依赖账户，它验证的是一个
+# 用户在最初几天根本碰不到的路径。
+
+rules_version: 1
+frozen_by: PROJECT-001
+
+invariants:
+  - id: E2E-01
+    desc: 全程 AccountState = ACCOUNT_ABSENT，L0/L1 功能可用
+    severity: block
+  - id: E2E-02
+    desc: 全程无任何模态表面、无任何用户可见错误（chip/banner 允许）
+    severity: block
+  - id: E2E-03
+    desc: 无明文帧落盘、无明文帧上网（抓包无非预期明文）
+    severity: block
+  - id: E2E-04
+    desc: 采集帧 aad 五要素齐备且 frame_seq 连续
+    severity: block
+  - id: E2E-05
+    desc: 账户状态推进只能由服务端产生；客户端上报 phase 被忽略
+    severity: block
+  - id: E2E-06
+    desc: 不确定结果必须产出 DialogTrigger，禁止 top-1 回退
+    severity: block
+  - id: E2E-07
+    desc: 断网/丢包注入下按降级策略稳定，不产生阻断
+    severity: block
+
+scenarios:
+  no-account:
+    description: 首启告知 -> 权限 -> 采集 -> 上行 -> 服务端处理 -> 被动信号 -> L0 能力
+    requires_devices: false
+    fixture_based: true
+    forbidden:
+      - 使用真实用户数据
+      - 伪造中间结果（不可跳级 -> 必须用固定 fixture）
+      - 为跑通而关闭任何门禁/校验
+      - 引入任何模态交互
+  fault-injection:
+    description: 断网 / 丢包 / relay 切换 / 节点离线注入
+    requires_devices: false
+    forbidden:
+      - 用默认值 secret 使检查"通过"
+      - 把降级呈现为失败
+
+fixture_policy:
+  # 不可跳级（ADR-002）导致不能用伪造中间结果做端到端联调，
+  # 因此必须使用固定 fixture 作为推理输入。
+  fixed_fixtures_required: true
+  fixtures_must_be_deterministic: true
+  note: 推理实现由 PROJECT-006/PROJECT-008 落地；PROJECT-001 只固定场景与不变量。
+
+status_honesty:
+  # 关键纪律: 缺少实现时必须报 SKIPPED 而不是 PASS。
+  # 永远 PASS 的门禁比没有门禁更危险。
+  when_implementation_missing: SKIPPED
+  when_devices_missing: SKIPPED
+  forbidden: [PASS-without-evidence, 用默认值填充缺失项]

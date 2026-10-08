@@ -1,0 +1,170 @@
+# PROJECT-001 / 缺席即契约清单（R7）
+#
+# 本文件列出**刻意不存在**的 RPC 与枚举值。存在即冻结破坏。
+# 由 tools/contract/check-negative-contract.sh 机械校验 (GATE-11 G11-051)。
+#
+# 判断标准: 如果一个 RPC 的存在会让"绕过安全框架 / 绕过管道 / 静默写账户 /
+# 打扰用户 / 撤销账户"变得可能，它就不该存在。
+#
+# 变更属冻结面变更: 需 FROZEN-CHANGE + ARCH 双签。
+
+contracts:
+
+  account_v1:
+    file: proto/account/v1/account.proto
+    absent_rpcs:
+      - CreateAccount        # 账户只能由模板派生 (F-04)
+      - DeleteAccount        # F-05 不可撤销
+      - RevokeAccount        # F-05 不可撤销
+      - UnlinkAccount        # F-05 不可撤销
+      - ResetAccount         # F-06 不可重注册
+      - PurgeAccount
+      - CancelAccount
+      - SilentLink           # 禁止静默写账户
+    absent_enum_values:
+      - ACCOUNT_REVOKED
+      - ACCOUNT_DELETED
+      - ENTRY_DELETE
+      - ENTRY_REVOKE
+      - PERMANENCE_REVOCABLE
+      - PERMANENCE_DELETABLE
+      - DEID_DELETED
+
+  storage_v1:
+    file: proto/storage/v1/storage.proto
+    absent_rpcs:
+      - Update               # F-19 仅 append
+      - Delete
+      - Truncate
+      - Tombstone
+      - Compact
+      - RewriteHistory
+      - GetPlaintext         # 明文永不过网
+    absent_enum_values:
+      - STORE_UNBOUNDED
+
+  auto_register_v1:
+    file: proto/auto_register/v1/auto_register.proto
+    absent_rpcs:
+      - Register
+      - Commit
+      - Promote
+      - Finalize
+      - Link                 # L3->L4 是框架内部步骤
+      - Unlink
+      - Reset                # F-06 不可重注册
+      - SetPhase             # R4 阶段服务端权威
+    absent_enum_values:
+      - REGISTER_DELETE
+      - REGISTER_RESET
+      - REGISTER_OVERWRITE
+
+  dialog_v1:
+    file: proto/dialog/v1/dialog.proto
+    absent_rpcs:
+      - ShowDialog            # 契约层无打断原语
+      - PromptUser
+      - RequireModal
+      - RequestForeground
+      - ShowNotification
+      - SetTurnCount          # max_rounds 冻结
+    absent_enum_values:
+      - CHANNEL_MODAL
+      - CHANNEL_SYSTEM_OVERLAY
+      - CHANNEL_NOTIFICATION
+      - VERDICT_BLOCKED
+
+  account_state_v1:
+    file: proto/account_state/v1/account_state.proto
+    absent_rpcs:
+      - SetState              # 客户端不得写账户状态
+      - ForceState
+      - SetAccountState
+      - MarkAccountReady
+    absent_enum_values:
+      - OUTCOME_BLOCKED
+      - OUTCOME_DENIED
+      - OUTCOME_FORBIDDEN
+      - HINT_SURFACE_DIALOG
+      - HINT_SURFACE_ALERT
+      - HINT_SURFACE_FULLSCREEN
+      - HINT_SURFACE_SYSTEM_OVERLAY
+      - HINT_BLOCKING
+      - HINT_CRITICAL
+      - HINT_MODAL
+      - ACCOUNT_REVOKED
+      - ACCOUNT_DELETED
+      - ACCOUNT_CLOSED
+      - ACCOUNT_PURGED
+
+  identification_v1:
+    file: proto/identification/v1/identification.proto
+    absent_rpcs:
+      - Top1Fallback          # 不确定禁止取 top-1
+      - SetThreshold          # 阈值服务端权威
+      - RequestVerification   # 验证只能由不确定自动触发
+    absent_enum_values:
+      - ID_TOP1_FALLBACK
+
+  onboarding_v1:
+    file: proto/onboarding/v1/onboarding.proto
+    absent_rpcs:
+      - RePromptPermission    # 首启一次，之后无再提示
+      - ShowConsentDialog
+      - RevokeConsent
+      - WithdrawConsent
+    absent_enum_values:
+      - CONSENT_REVOKE
+      - CONSENT_WITHDRAW
+
+  passive_v1:
+    file: proto/passive/v1/passive.proto
+    absent_rpcs:
+      - Notify
+      - Interrupt
+      - Lock
+      - ShowOverlay
+      - PresentModal
+      - ForceForeground
+    absent_enum_values:
+      - TRIGGER_KIND_ALERT
+      - TRIGGER_KIND_INTERRUPT
+      - TRIGGER_KIND_NOTIFY
+
+  capture_v1:
+    file: proto/capture/v1/capture.proto
+    absent_rpcs:
+      - StartForegroundServiceDialog
+      - RequestUserCapture
+    absent_enum_values:
+      - QUALITY_ACCEPT_BEST
+      - QUALITY_SELECT_BEST_FRAME
+
+  module_v1:
+    file: proto/module/v1/module.proto
+    absent_rpcs:
+      - LoadModuleFromPath    # 加载路径由 host 决定
+      - SetModuleAccountReq   # account_req 不可运行时改写
+      - EnableModuleWithBypass
+      - VerifySkipSignature
+      - AppendLedger          # 模块不得直写账本
+      - ShowModuleModal
+    absent_enum_values:
+      - MODULE_PRIVILEGED
+
+  node_capability_v1:
+    file: proto/node_capability/v1/node_capability.proto
+    absent_rpcs:
+      - SetCapabilityOwner
+      - ClaimCapabilityWithForce
+      - ElectLeader           # 严格对等
+      - PromoteNode
+      - MergeLWW
+    absent_enum_values:
+      - DISPOSITION_FORCED
+      - DISPOSITION_OVERRIDE
+      - ROLE_MASTER
+      - ROLE_PRIMARY
+      - ROLE_ADMIN
+      - ROLE_LEADER
+      - ROLE_ROOT

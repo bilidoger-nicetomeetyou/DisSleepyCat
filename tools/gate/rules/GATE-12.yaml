@@ -1,0 +1,120 @@
+gate: GATE-12
+title: freeze.lock 哈希一致性（所有后续 PR 的自动裁判）
+
+# 三层冻结的哈希层 (PROJECT-000 §4.2)。
+# 本门禁是 PROJECT-002..016 全部工作的自动裁判：
+# 任何冻结文件被改动 -> 本门禁 fail -> 阻断合入。
+# 合法变更路径 = FROZEN-CHANGE 双签 + 刷新 freeze.lock + 更新 CHANGELOG-frozen.md。
+
+rules:
+  # --- 契约层 ---
+  - id: G12-001
+    check: lock_covers_glob
+    glob: proto/*/v1/*.proto
+    severity: block
+  - id: G12-002
+    check: lock_digest
+    path: framework/freeze/FROZEN-FRAMEWORK.yaml
+    severity: block
+  - id: G12-003
+    check: lock_digest
+    path: network/easytier/easytier.frozen.params.yaml
+    severity: block
+
+  # --- 规则层：规则本身也在冻结区（否则规则可被静默改写）---
+  - id: G12-010
+    check: lock_covers_glob
+    glob: tools/gate/rules/GATE-*.yaml
+    severity: block
+  - id: G12-011
+    check: lock_covers_glob
+    glob: tools/contract/rules/*.yaml
+    severity: block
+
+  # --- fixture 层：R-10 向量不可被静默改写 ---
+  - id: G12-020
+    check: lock_covers_glob
+    glob: tools/contract/fixtures/*.json
+    severity: block
+  - id: G12-021
+    check: lock_digest
+    path: tools/contract/fixtures/derivation-spec.md
+    severity: block
+
+  # --- ADR 层 ---
+  - id: G12-030
+    check: lock_covers_glob
+    glob: framework/docs/adr/ADR-*.md
+    severity: block
+
+  # --- freeze.lock 自身完整性 ---
+  - id: G12-040
+    check: run_script
+    script: tools/freeze/verify-freeze.sh
+    timeout: 180
+    severity: block
+  - id: G12-041
+    check: constant_present
+    files: [framework/freeze/freeze.lock]
+    literal: '# PROJECT-001 / freeze.lock'
+    severity: block
+  - id: G12-042
+    check: constant_present
+    files: [framework/freeze/CHANGELOG-frozen.md]
+    literal: 'CR-001'
+    severity: block
+
+  # --- R-10 / R-07 状态棘轮（PROJECT-001C 建立，PROJECT-001D CR-006 更新 R-10 侧）---
+  # 这些规则断言"**当前**状态值"。改动任一值必须先走 FROZEN-CHANGE + 双签 +
+  # CHANGELOG 记录 + 本组规则同步 —— 因此状态无法静默翻转。
+  #
+  # R-10: 2026-10-08 起断言 MITIGATED / true（PROJECT-012 跨语言闭环，CR-006）
+  # R-07: 仍断言 false（法务未答复，8b 保持阻塞）
+  - id: G11-100
+    check: regex_present
+    files: [framework/freeze/R-10-STATUS.yaml]
+    pattern: '^\s*status:\s*MITIGATED\s*$'
+    severity: block
+  - id: G11-101
+    check: regex_present
+    files: [framework/freeze/R-10-STATUS.yaml]
+    pattern: '^\s*cross_language_verified:\s*true\s*$'
+    severity: block
+  - id: G11-105
+    check: regex_present
+    files: [framework/freeze/R-10-STATUS.yaml]
+    pattern: '^\s*closed_gap:'
+    severity: block
+  - id: G11-106
+    check: regex_present
+    files: [framework/freeze/R-10-STATUS.yaml]
+    pattern: '^\s*kotlin_semantic_assertions:\s*27\s*$'
+    severity: block
+  - id: G11-107
+    check: regex_present
+    files: [framework/freeze/R-10-STATUS.yaml]
+    pattern: '^\s*rejection_cases_matched:\s*9\s*$'
+    severity: block
+  - id: G11-108
+    check: regex_present
+    files: [framework/freeze/R-10-STATUS.yaml]
+    pattern: '^\s*diff_analysis:\s*空\s*$'
+    severity: block
+  - id: G11-109
+    check: regex_present
+    files: [framework/freeze/R-10-STATUS.yaml]
+    pattern: '^\s*-\s*id:\s*R-29\s*$'
+    severity: block
+  - id: G11-102
+    check: regex_present
+    files: [framework/freeze/R-07-STATUS.yaml]
+    pattern: '^\s*legal_input_received:\s*false\s*$'
+    severity: block
+  - id: G11-103
+    check: lock_digest
+    path: framework/freeze/R-10-STATUS.yaml
+    severity: block
+  - id: G11-104
+    check: lock_digest
+    path: framework/freeze/R-07-STATUS.yaml
+    severity: block

@@ -1,0 +1,84 @@
+# ============================================================================
+# DisSleepyCat .gitignore
+#
+# 原则：**密钥材料绝不进仓库**（GATE-04 / ADR-005 / 约束 9）。
+# 即使 .gitignore 被绕过，门禁也会 fail；但 .gitignore 是第一道防线。
+# ============================================================================
+
+# --- 构建产物 ---
+build/
+*/build/
+.gradle/
+*/build.gradle
+*.class
+*.jar
+!tools/**/*.jar          # 契约工具若需随仓分发，单独放行（当前无）
+.kotlin/
+out/
+amper-*
+.kotlin-build/
+
+# --- IDE ---
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+
+# --- 本地覆盖（**关键**：本地 .env 可能含 network-secret）---
+.env
+.env.*
+!.env.example
+local.properties
+*.local
+
+# --- 密钥材料（**双保险**：即使上面的规则被绕过）---
+#
+# ⚠ 教训（PROJECT-001F G-001 首次提交时实测）：
+#   最初写 `*secret*`（通配全部文件名），结果把
+#   tools/gate/gate-no-secret-material.sh **整条门禁脚本静默排除出仓库**。
+#   —— 过宽的 ignore 规则不会报错，只会让该文件"看起来不存在"。
+#   因此这里**只按扩展名与显式文件名**匹配，不做子串通配。
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+network-secret.*
+K_framework
+K_framework.*
+
+# 本仓库的 secret 相关文件（门禁/文档/规则）**必须入库**：
+!tools/gate/gate-no-secret-material.sh
+!tools/gate/rules/**
+!tools/contract/fixtures/**
+!framework/**
+
+# GATE-04 对仓库内密钥材料的扫描是**独立于 .gitignore** 的第二道防线；
+# .gitignore 只是第一道，且它的失效方向是"漏拦"而非"误拦"，故必须保持精确。
+
+# --- 网络 ---
+network/easytier/*.state
+*.log
+logs/
+
+# --- 工具链缓存 ---
+.tools/
+/tmp/
+.cache/
+
+# --- 系统 ---
+.DS_Store
+Thumbs.db
+*~
+
+# --- 测试输出 ---
+*.tap
+/coverage/
+test-results/

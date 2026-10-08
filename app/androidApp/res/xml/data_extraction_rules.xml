@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DECISION-006（D-01）：数据提取规则，API 31+ 生效。
+
+  作用路径：`android:dataExtractionRules`。
+
+  三个通道**全部排除**：
+    - cloud-backup      : 云备份。账户数据不得离开设备（ADR-005 §决策 1）。
+    - device-transfer   : 设备到设备迁移。残余风险 R-33（厂商实现差异）。
+    - device-root       : API 34+ 新增通道，语义同设备迁移。
+
+  逐项 exclude 而不是依赖 android:allowBackup 兜底，是为了让规则本身
+  **可审计**，且在 allowBackup 被误改回 true 时仍然生效（失败安全）。
+
+  详细理由见 framework/docs/decisions/DECISION-006.md。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+        <exclude domain="file" />
+        <exclude domain="device_root" />
+        <exclude domain="device_database" />
+        <exclude domain="device_sharedpref" />
+        <exclude domain="device_file" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+        <exclude domain="file" />
+        <exclude domain="device_root" />
+        <exclude domain="device_database" />
+        <exclude domain="device_sharedpref" />
+        <exclude domain="device_file" />
+    </device-transfer>
+</data-extraction-rules>

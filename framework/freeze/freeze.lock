@@ -1,0 +1,73 @@
+# PROJECT-001 / freeze.lock
+#
+# 冻结文件的 sha256 锁定。由 tools/freeze/verify-freeze.sh 校验 (GATE-12)。
+# 改动下列任一文件都会导致 GATE-12 失败。
+#
+# 合法变更路径（唯一）:
+#   1. framework/freeze/CHANGELOG-frozen.md 追加 FROZEN-CHANGE 记录
+#   2. ARCH + SEC 双签（涉及 F-01..F-19）
+#   3. tools/freeze/refresh-lock.sh
+#   4. tools/gate/gate.sh 全通过
+#
+# 禁止: 手工编辑本文件中的哈希值。
+#
+# 格式: <sha256>  <相对路径>
+#
+# 覆盖范围由 tools/freeze/rules.yaml 的 coverage 定义。
+236cd5df560b4c76379306344df270b4c16508f96b14641274c4ff44c9dc0ec7  buf.yaml
+11255b702ee9bd7dd6e37e0ac007fc545a45dc1b29e125e3c082666d7f89e526  framework/docs/adr/ADR-001-frontend-backend-split.md
+8e42588423772a8043217349bc7c023d542504ee9b94bf7b0c5dc787fd403283  framework/docs/adr/ADR-002-passive-pipeline.md
+e7e5b32d08ccb7d7582a5d644ba897a052997453aee5423bf17291e8f36bd8d5  framework/docs/adr/ADR-003-peer-node-model.md
+9fda1ac680a59c9f93acb55ab2a5f70e117c9cbbcac86868fc50a9cae556add3  framework/docs/adr/ADR-004-easytier-network.md
+1b83f0498506b0676690f09fdda0014d6d4e845584c704d6e2ab812a02b6b260  framework/docs/adr/ADR-005-trust-chain.md
+377b48709047c910eb3b4d68ee50fe6a5cbd1414c3bd0961f0ca7a6c825ba066  framework/docs/adr/ADR-006-account-uniqueness.md
+86a1d4b21d84fb9874a4049d2da4e6cfe6218235805a058e8b89bf9056a748e9  framework/docs/adr/ADR-007-dialog-cross-verification.md
+4fe4564387663d76904f352c78aaa110e47893e87a1e5731d139f01b73bfeca9  framework/docs/adr/ADR-008-progressive-onboarding.md
+5eac6456198b6568661f6cc5150f9e7fefc4d7e3aabcf8914ed53561beabde8c  framework/docs/adr/ADR-009-module-grading-account-independent.md
+02b78df480b16ed63b8f298ccfc65cdf0f2d58b9c154345452c06b87b4c74bcf  framework/docs/adr/ADR-010-module-loading.md
+7ebf7a052c2adf74dad790ae41caa631b833fca2c8090fda4248e11e863aae26  framework/docs/adr/ADR-014-deidentification-key-destruction.md
+bab4bea9eedd30c90b9e344404b5c9ff87ecc48b7bf52281647d18c17dd0c127  framework/docs/adr/ADR-015-offline-l0-whitelist.md
+7e58b1dee6d5254b848aa5aed7e75a0220b84444ce08335ee6f511109217b38d  framework/docs/adr/ADR-016-ledger-checkpoint-folding.md
+1ffb8a8cae6c9b2594f84fa433526266ca672245fc3f9b94259d583f75276588  framework/docs/adr/ADR-017-knowledge-factor-text-corpus.md
+eed0e0ce2bea82c95a3279021167c11df22b69026f0d884dfc7abc2d21b82f52  framework/docs/adr/ADR-018-contract-source-location.md
+2f4826942b2e1ece2cdb1080875705677cfb751cba879e26fa6b15dbd56d4043  framework/freeze/CHANGELOG-frozen.md
+53e50cd40a80476408b2a41a7c67cefe639ee94ddb494eeecbc04d2e5bf051d9  framework/freeze/FROZEN-FRAMEWORK.yaml
+4b46ea0731fa227389b08406a29d8d696645d2e1627c8fa4043e4d923840d98c  framework/freeze/R-07-STATUS.yaml
+1ef9ea91f958a7cef95b850b91366830a551a36ab6d9df6dda59c40a46f81555  framework/freeze/R-10-STATUS.yaml
+23644d1fb740e4adc1ca69c3d33c55262b65d4fae7972e275215b3f879105208  framework/policy/l0-offline-whitelist.yaml
+a97a16892250da9203eb422097abd71de41360a1f36acb53fee0bb8fe9ddbb4c  framework/text/dialog/en/knowledge-factors.yaml
+502068bbe8e1fb007f55d7d146abb565715fa98e277e1bf3c4ec37ab96ffbb9d  framework/text/dialog/zh-CN/knowledge-factors.yaml
+ca429996a83c5383e320266803d465a48db704f7b7a1dd3a36823a2505737eac  network/easytier/easytier.frozen.params.yaml
+c3bc8d6e63bccb51761a48866888689e33856a9e9d0ae2271e25c249eec250e8  proto/account_state/v1/account_state.proto
+563445f4cffd08a7fee79a6ea843e34ea4f96c1a025e46d0e7a0faba4f074a1c  proto/account/v1/account.proto
+b0c13e3ab09346527108b95d71eaf2891c037984af94a4478cfae4208b361647  proto/auto_register/v1/auto_register.proto
+653f62652cc2622d7ab3d569c9736b73748defae876409bd0148ed70203fa200  proto/capture/v1/capture.proto
+1f990f5fa62e1432af859e7900c652de5b2bdde8ed62434088da1fe82e5faec4  proto/dialog/v1/dialog.proto
+4eb7fde9f16b7b4d4f0a502ce1e95e9a55c87e148f1fd9de91b6347103007074  proto/framework/v1/framework.proto
+fabfda976f8c5dea808a77bf60eaa4e54fca6b0a4ee29292f8286f813fe03266  proto/identification/v1/identification.proto
+e67d8661af2a5d4398a958a6ca4599ceb65f561f394908f7c464ffa53de3bc76  proto/module/v1/module.proto
+16f9f064d8359929c8d76702f8f8fe367b6dd1c95a40a8d5fc81dabe0ee50ce6  proto/node_capability/v1/node_capability.proto
+79c2cc664e040ab89398ba16ce2664e68f511b61cc32cdd95845e03113af4308  proto/onboarding/v1/onboarding.proto
+5b003aa3d56f75c4fdc05fa8ac8469cf69c5771a8fee386754fe67c1d662336c  proto/passive/v1/passive.proto
+8dce5a33d51ad97af431bdc636281e9337a0988006c77a9eb275b43a4410a09e  proto/storage/v1/storage.proto
+492208687e58a367da2b415197ba590060076bd64a23ab5598fd1e90dd795591  tools/contract/buf.gen.yaml
+106d20b394fb77e4368dc112d4cb84e2a29218b80e640ce678954fe8bd1823e6  tools/contract/fixtures/account-id-vectors.json
+c2a297a810087683db2a938ea5c0a2553014fb4b02329b9b5c73a0ccb54cf115  tools/contract/fixtures/collision-boundary.json
+e70fa5dddbd78448dc1e6bb13093d2be4b22fd36dfe12517313300a599861b3c  tools/contract/fixtures/derivation-spec.md
+8500ca39c485b5664cbceb56ba3a0040939b0a057056e55636cced168a4c5ce8  tools/contract/fixtures/different-person.json
+a732e76960bebf53caaa6536e94b2e7f4162f95e722a5b453ceccc1737e4a8fb  tools/contract/fixtures/same-person.json
+2ef81520a5680649dab4661a1cf51759ddff1127e8885bc104cbab4a9016caac  tools/contract/rules/contract-rules.yaml
+164b39e8a831186e1044d2eaa48d9b60af4673ecba538a0e915922aa66f7290a  tools/contract/rules/fixture-rules.yaml
+fae35155771656dbfee7907d6e2cae652675b4d11738f3a775e43e6f765de35a  tools/contract/rules/negative-contract.yaml
+b6f23725cade0ff75139734a0123646c08b0afd1f33f4f2b8bdd3baba2c24eea  tools/gate/rules/GATE-01.yaml
+6631154476252c1982326e7568bf66144517f9002d636e4ce1eb7db19e9b00e7  tools/gate/rules/GATE-02.yaml
+4b483ea380e06b4494035a64d5749b7a11311c147161b69754f1759f374f61a0  tools/gate/rules/GATE-03.yaml
+aa77c2132d400b0720494c7f81ae6734cc16e1c70e5b46e388de8922c9dc89e9  tools/gate/rules/GATE-04.yaml
+eb7bf52abc307c39d41b95698c1a7873c2a5a6762c702a5999f357351e8b7e84  tools/gate/rules/GATE-05.yaml
+12be3ae2e77fa4850a640929e4018636a63834abb79f2f4fa86ee8991ec87313  tools/gate/rules/GATE-06.yaml
+48e2170359828f79e898178f0ba7a0e23b5b6c3a7597da0f0e9d29572691f06e  tools/gate/rules/GATE-07.yaml
+6277b3913d4544460d544065f98be3a6f05dd84eb72cb6ddddd00a7587553761  tools/gate/rules/GATE-08.yaml
+aae7054f34f7a118c8dba9b10203f9f1c0f8794a9a47d1177ac1060e9e5ae32a  tools/gate/rules/GATE-09.yaml
+4da8e3132a0314748cd302697379fcacf48f04965eb37f24f77118b51caf27eb  tools/gate/rules/GATE-10.yaml
+fb0f46f0833bf84d8c8613c74b16a7d3023e1226593959fc935ba0835d6e9477  tools/gate/rules/GATE-11.yaml
+d39680fe357b054eeab21e6cfee3deaec07fbe300c15df346ddec26770b6e628  tools/gate/rules/GATE-12.yaml

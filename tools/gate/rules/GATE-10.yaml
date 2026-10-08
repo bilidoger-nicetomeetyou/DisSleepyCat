@@ -1,0 +1,157 @@
+gate: GATE-10
+title: 模块分级标准与 account_req 映射一致性
+
+# ADR-009 (F-12) + PROJECT-000 §02-module-grading.md 的 GR-01..GR-08。
+
+rules:
+  - id: G10-001
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'REQ_NONE = 0;'
+    severity: block
+  - id: G10-002
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'REQ_DEGRADED_ALLOWED = 1;'
+    severity: block
+  - id: G10-003
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'REQ_ACCOUNT_READY = 2;'
+    severity: block
+  - id: G10-004
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'REQ_REALTIME_VERIFICATION = 3;'
+    severity: block
+  - id: G10-005
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'reserved 100 to 199;'
+    severity: block
+
+  # --- 分级刻度语义注释必须在位 ---
+  - id: G10-010
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'L2\+: 需要本次实时验证 \(事件\)'
+    severity: block
+  - id: G10-011
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'L2: 需要 ACCOUNT_READY \(持久状态\)'
+    severity: block
+
+  # --- 声明式分级，运行时不可改写 (M4) ---
+  - id: G10-020
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: '// M4: 声明式。注册后不可变。'
+    severity: block
+  - id: G10-021
+    check: regex_absent
+    files: [proto/module/v1/module.proto, proto/account_state/v1/account_state.proto]
+    pattern: 'rpc\s+(UpgradeModule|SetAccountReq|RaiseAccountReq)'
+    severity: block
+
+  # --- 可用性判定由 host 统一执行 (M7) ---
+  - id: G10-030
+    check: proto_rpc_present
+    files: [proto/module/v1/module.proto]
+    rpc: CheckModuleAvailability
+    severity: block
+  - id: G10-031
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'dsf.account_state.v1.RequirementOutcome account_outcome = 4;'
+    severity: block
+  - id: G10-032
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: '// host 依据 EvaluateRequirement 得出的结论。模块自身不做判定 (M7)。'
+    severity: block
+  - id: G10-033
+    check: proto_rpc_present
+    files: [proto/account_state/v1/account_state.proto]
+    rpc: EvaluateRequirement
+    severity: block
+
+  # --- 发现 (M8) ---
+  - id: G10-040
+    check: proto_rpc_present
+    files: [proto/module/v1/module.proto]
+    rpc: DiscoverModules
+    severity: block
+  - id: G10-041
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'repeated ModuleAvailability availability = 3;'
+    severity: block
+
+  # --- 拒绝理由枚举完整（GR-01..GR-08 可校验）---
+  - id: G10-050
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'REJECT_ACCOUNT_REQ_MISMATCH = 7;'
+    severity: block
+  - id: G10-051
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'REJECT_PREREQUISITE_MISSING = 8;'
+    severity: block
+
+  # --- L0 在无账户下必须可用 ---
+  - id: G10-060
+    check: constant_present
+    files: [proto/account_state/v1/account_state.proto]
+    literal: 'ACCOUNT_ABSENT = 1;'
+    severity: block
+  - id: G10-061
+    check: regex_present
+    files: [proto/passive/v1/passive.proto]
+    pattern: '全部能力在 ACCOUNT_ABSENT 下工作'
+    severity: block
+  - id: G10-062
+    check: constant_present
+    files: [proto/passive/v1/passive.proto]
+    literal: 'bool logic_remains_server_side = 7;'
+    severity: block
+  # --- ADR-015 签署条件在位（PROJECT-011 产出白名单后落地，PROJECT-001F F1/E5）---
+  #
+  # 前置已满足：framework/policy/l0-offline-whitelist.yaml 于 PROJECT-001F 产出。
+  # 这组规则回答两个问题：
+  #   R15-C1  断网时 L1 是否**降级到全局默认**（而非 pending）？
+  #   R15-C3  L0 白名单是否**机器可判定**（每条目显式声明 W1/W2/W3）？
+  #
+  # 若 L1 断网返回 pending，断网就等价于"账户成为门槛"，
+  # 与 ADR-009 F-17（账户非门槛）正面冲突。
+  - id: G11-120
+    check: run_script
+    script: tools/gate/checks/l0-offline-whitelist.sh
+    timeout: 120
+    severity: block
+  - id: G11-121
+    check: constant_present
+    files: [framework/policy/l0-offline-whitelist.yaml]
+    literal: 'default_offline_outcome: degrade_to_global_default'
+    severity: block
+  - id: G11-122
+    check: constant_present
+    files: [framework/policy/l0-offline-whitelist.yaml]
+    literal: 'forbidden_offline_outcome_for_l1: pending'
+    severity: block
+  - id: G11-123
+    check: constant_present
+    files: [framework/policy/l0-offline-whitelist.yaml]
+    literal: 'local_identity_decision: forbidden'
+    severity: block
+  - id: G11-124
+    check: constant_present
+    files: [framework/policy/l0-offline-whitelist.yaml]
+    literal: 'identity_decision_cache: forbidden'
+    severity: block
+  - id: G11-125
+    check: constant_present
+    files: [framework/policy/l0-offline-whitelist.yaml]
+    literal: 'max_samples_per_minute_ceiling: 3'
+    severity: block

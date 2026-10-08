@@ -1,0 +1,142 @@
+{
+  "fixture_schema": "dsf.fixture/v2",
+  "generated_by": "tools/contract/fixtures/verify-vectors.py",
+  "spec": "tools/contract/fixtures/derivation-spec.md",
+  "spec_revision": "FIX-002 (PROJECT-001B 闭环审计)",
+  "description": "D2 同人多次采集 -> 同一 account_id",
+  "key_ref": "K_TEST_NON_PRODUCTION (非生产密钥, 禁止用于任何部署)",
+  "cases": [
+    {
+      "case_id": "D2-run-A",
+      "intent": "同一人在 node=node-alpha 独立采集 -> 必须与其它 run 得到同一 account_id",
+      "run_context": {
+        "node_id": "node-alpha",
+        "captured_at": "2026-03-01T08:00:00Z",
+        "session_id": "sess-A",
+        "note": "run_context 刻意携带被排除字段，用于证明它们不参与派生"
+      },
+      "record_declaration_order": [
+        0,
+        1,
+        2
+      ],
+      "bundle": {
+        "records": [
+          {
+            "template_id": "t-face-0100",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+          },
+          {
+            "template_id": "t-face-0101",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+          },
+          {
+            "template_id": "t-voice-0100",
+            "modality_name": "MODALITY_AUDIO_PCM",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ]
+      },
+      "canonical_template_digest_hex": "dde88817dab8bd278d2796fff562acda62fc3e8dc9c66c3ffeb6ecfe98eb1524",
+      "account_id": "yh9urPU3X-sKklUvtsldeQ",
+      "key_ref": "K_TEST_NON_PRODUCTION",
+      "must_equal_account_id": "yh9urPU3X-sKklUvtsldeQ"
+    },
+    {
+      "case_id": "D2-run-B",
+      "intent": "同一人在 node=node-beta 独立采集 -> 必须与其它 run 得到同一 account_id",
+      "run_context": {
+        "node_id": "node-beta",
+        "captured_at": "2026-03-02T19:30:00Z",
+        "session_id": "sess-B",
+        "note": "run_context 刻意携带被排除字段，用于证明它们不参与派生"
+      },
+      "record_declaration_order": [
+        2,
+        0,
+        1
+      ],
+      "bundle": {
+        "records": [
+          {
+            "template_id": "t-voice-0100",
+            "modality_name": "MODALITY_AUDIO_PCM",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+          },
+          {
+            "template_id": "t-face-0100",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+          },
+          {
+            "template_id": "t-face-0101",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+          }
+        ]
+      },
+      "canonical_template_digest_hex": "dde88817dab8bd278d2796fff562acda62fc3e8dc9c66c3ffeb6ecfe98eb1524",
+      "account_id": "yh9urPU3X-sKklUvtsldeQ",
+      "key_ref": "K_TEST_NON_PRODUCTION",
+      "must_equal_account_id": "yh9urPU3X-sKklUvtsldeQ"
+    },
+    {
+      "case_id": "D2-run-C",
+      "intent": "同一人在 node=node-gamma 独立采集 -> 必须与其它 run 得到同一 account_id",
+      "run_context": {
+        "node_id": "node-gamma",
+        "captured_at": "2026-03-05T11:15:00Z",
+        "session_id": "sess-C",
+        "note": "run_context 刻意携带被排除字段，用于证明它们不参与派生"
+      },
+      "record_declaration_order": [
+        1,
+        2,
+        0
+      ],
+      "bundle": {
+        "records": [
+          {
+            "template_id": "t-face-0101",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+          },
+          {
+            "template_id": "t-voice-0100",
+            "modality_name": "MODALITY_AUDIO_PCM",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+          },
+          {
+            "template_id": "t-face-0100",
+            "modality_name": "MODALITY_VIDEO_RGB",
+            "algorithm_id": "enc-arcface-r100-v1",
+            "quantisation_id": "int8-symmetric-per-channel-v1",
+            "template_ref_hex": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ]
+      },
+      "canonical_template_digest_hex": "dde88817dab8bd278d2796fff562acda62fc3e8dc9c66c3ffeb6ecfe98eb1524",
+      "account_id": "yh9urPU3X-sKklUvtsldeQ",
+      "key_ref": "K_TEST_NON_PRODUCTION",
+      "must_equal_account_id": "yh9urPU3X-sKklUvtsldeQ"
+    }
+  ]
+}

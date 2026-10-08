@@ -1,0 +1,149 @@
+gate: GATE-09
+title: 模块签名、API 窗口、无类路径发现
+
+# ADR-010 (F-13/F-14/M1/M2/M3)。
+
+rules:
+  # --- 签名 ---
+  - id: G09-001
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'bytes signature = 13;'
+    severity: block
+  - id: G09-002
+    check: regex_present
+    files: [proto/module/v1/module.proto]
+    pattern: 'Ed25519 over canonical manifest bytes minus this field'
+    severity: block
+  - id: G09-003
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'bytes artifact_digest = 11;'
+    severity: block
+  - id: G09-004
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'REJECT_SIGNATURE_INVALID = 1;'
+    severity: block
+  - id: G09-005
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'REJECT_ARTIFACT_DIGEST_MISMATCH = 5;'
+    severity: block
+  - id: G09-006
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'MODULE_QUARANTINED = 5;'
+    severity: block
+  - id: G09-007
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_MODULE_SIGNATURE_INVALID = 70;'
+    severity: block
+
+  # --- API 窗口 ---
+  - id: G09-010
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'dsf.framework.v1.ApiVersion framework_api = 3;'
+    severity: block
+  - id: G09-011
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'REJECT_API_WINDOW = 2;'
+    severity: block
+  - id: G09-012
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_API_VERSION_UNSUPPORTED = 20;'
+    severity: block
+  - id: G09-013
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ERR_API_VERSION_TOO_OLD = 21;'
+    severity: block
+  - id: G09-014
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'ApiVersion min_supported_api = 3;'
+    severity: block
+
+  # --- module_id 不复用 ---
+  - id: G09-020
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'REJECT_MODULE_ID_REUSED = 3;'
+    severity: block
+  - id: G09-021
+    check: regex_present
+    files: [proto/module/v1/module.proto]
+    pattern: '移除后永不复用'
+    severity: block
+
+  # --- manifest-only：禁类路径发现、禁自定义加载路径 ---
+  - id: G09-030
+    check: proto_rpc_absent
+    files: [proto/module/v1/module.proto]
+    rpc: LoadModuleFromPath
+    severity: block
+  - id: G09-031
+    check: regex_present
+    files: [proto/module/v1/module.proto]
+    pattern: 'host 可解析的描述符。NEVER: 模块自定义加载指令'
+    severity: block
+  - id: G09-032
+    check: regex_absent
+    files: [server/**, core/**]
+    pattern: '(?i)(ClassGraph|Reflections|classGraph\(|scanPackage|listClasses|findModulesOnDisk)'
+    severity: block
+  - id: G09-033
+    check: regex_absent
+    files: [server/**, core/**]
+    pattern: '(?i)(DexClassLoader|PathClassLoader\(.*download|loadDex|dalvik\.system)'
+    severity: block
+
+  # --- 无跳过验签开关 ---
+  - id: G09-040
+    check: regex_absent
+    files: [proto/**, server/**, modules/**]
+    pattern: '(?i)(skip[-_]?signature|disable[-_]?verification|insecure[-_]?module|bypass[-_]?check)'
+    severity: block
+  - id: G09-041
+    check: regex_absent
+    files: [proto/module/v1/module.proto]
+    pattern: 'SetModuleAccountReq'
+    severity: block
+
+  # --- 模块分级刻度在框架级 (CR-002) ---
+  - id: G09-050
+    check: constant_present
+    files: [proto/framework/v1/framework.proto]
+    literal: 'REQ_REALTIME_VERIFICATION = 3;'
+    severity: block
+  - id: G09-051
+    check: field_absent
+    files: [proto/module/v1/module.proto]
+    field: enum_AccountReq
+    severity: block
+  - id: G09-052
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'string account_req_override_reason = 6;'
+    severity: block
+
+  # --- 模块无模态能力 / 无账本直写 ---
+  - id: G09-060
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'string passive_hint_id = 7;'
+    severity: block
+  - id: G09-061
+    check: constant_present
+    files: [proto/module/v1/module.proto]
+    literal: 'repeated string requested_write_scopes = 16;'
+    severity: block
+  - id: G09-062
+    check: proto_rpc_absent
+    files: [proto/module/v1/module.proto]
+    rpc: AppendLedger
+    severity: block

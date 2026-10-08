@@ -1,0 +1,485 @@
+# PROJECT-001 / 冻结变更记录
+
+> 本文件是 FROZEN-CHANGE 流程的落地处。任何冻结面变更必须在此留下记录。
+> 校验方: GATE-12 G12-042（断言本文件存在且包含当前 CR 编号）。
+
+---
+
+## CR-001 — 契约首次冻结（PROJECT-001）
+
+| 项 | 值 |
+|---|---|
+| 类型 | 契约冻结（首次 ACCEPTED 定版前置） |
+| 冻结面 | F-04, F-13, F-14, F-20（契约本体）；全部 R1–R8 |
+| 提出 | PROJECT-001（PROTO） |
+| 状态 | 待 ARCH 签署 |
+| 影响面 | `proto/**`（12 契约）、`buf.yaml`、`tools/contract/**`、`tools/gate/**`、`freeze.lock` |
+
+### 语义变更（非文件差异）
+
+1. **错误码从字符串升级为冻结枚举目录**（`framework.proto` `ErrorCode`）。
+   理由：字符串错误码无法被门禁机械校验，且容易被客户端用作字符串比较做控制流。
+   影响：`Error.code` 类型变更，调用方需按枚举分支。
+2. **`AccountReq` 从 `module.proto` 上移至 `framework.proto`**（详见 CR-002）。
+3. **新增会话层**：`FrameworkService` 增加 `OpenSession`/`CloseSession`/`ListSessions`/`WatchSessions`。
+4. **新增前端能力面声明**：`FrontendCapabilityKind` / `FrontendSurfaceDeclaration`，
+   把 ADR-001 的五类能力写进契约，使薄前端边界可被门禁机械校验（GATE-05）。
+5. **`capture.proto` 新增采集状态机**（9 态）、渐进式 ramp、逐帧质量门（`QualityVerdict`）。
+   其中 `QUALITY_ACCEPT_BEST` / `QUALITY_SELECT_BEST_FRAME` **永久保留**（缺席即契约）：
+   "挑选最佳帧"会破坏 ADR-008 的跨会话一致性防线。
+6. **`auto_register.proto` 新增分片提交**（`OpenShardSet`/`SubmitShard`/`CompleteShardSet`）
+   与**只读唯一性检查**（`CheckUniqueness`，强制 `pipeline_proof` 防账户存在性探测）。
+7. **`account.proto` 新增承诺**（`TemplateCommitment`，Pedersen）、
+   **辅助数据**（`AuxiliaryData`，显式 `NON_IDENTITY_BEARING`）、
+   **永久性证明**（`PermanenceAttestation`，使"永久不可撤销"机器可验证）。
+8. **`identification.proto` 新增候选集**（`CandidateSet` + k-匿名下限）与
+   **对话触发**（`DialogTrigger`，服务端自动产生）。
+9. **`dialog.proto` 新增知识因子**（`KnowledgeFactor` + `entropy_floor_bits` + `proximity_risk`）
+   与**消歧状态**（`DisambiguationState`）。
+10. **`module.proto` 新增发现与可用性检查**（`DiscoverModules` / `CheckModuleAvailability`）。
+11. **`node_capability.proto` 新增描述性角色**（`NodeRole`，零权限）、
+    **租约**（`lease_expires_at_unix_ms`）、**gossip 反熵**（`AntiEntropy` / `GossipPush` / `GossipPull`）。
+12. **`storage.proto` 新增 Shamir 分片族**（`CreateShardSet`/`DistributeShard`/`AssembleShardSet`）、
+    **定位**（`ShardLocator`）、**反熵**（`AntiEntropy` / `FetchMissingEntries`）。
+13. **`passive.proto` 新增无感触发**（`ArmPassiveTrigger`/`TripPassiveSignal`）
+    与**后台识别**（`BackgroundIdentification`）。
+14. **`onboarding.proto` 新增同意记录**（`ConsentRecord`，不可编辑、不可撤销，
+    必须包含不可撤销性声明）。
+
+### 缺席即契约新增条目
+
+`tools/contract/rules/negative-contract.yaml` 共 **104 项**，覆盖 11 个 service。
+其中特别注意：`OUTCOME_BLOCKED`、`ShowDialog`、`Top1Fallback`、`SetState`、
+`RePromptPermission`、`AppendLedger`、`ElectLeader`、`LoadModuleFromPath`、
+`SilentLink` 等**必须永远不存在**。
+
+---
+
+## CR-002 — `AccountReq` 上移至 framework 契约
+
+| 项 | 值 |
+|---|---|
+| 类型 | 结构性修正（修导入环） |
+| 冻结面 | F-12（分级刻度归属） |
+| 状态 | 已应用，待签署 |
+
+### 问题
+
+`account_state.proto` 需要 `AccountReq`，而 `module.proto` 需要
+`account_state.proto` 的 `RequirementOutcome`。两者互相需要时，
+`AccountReq` 若留在 `module.proto` 会形成导入环。**protoc 明确禁止文件递归导入自身。**
+
+### 决策
+
+`AccountReq` 定义在 `framework.proto`（包 `dsf.framework.v1`）。
+
+### 理由
+
+1. 技术必要性：唯一能打破环的合法位置。
+2. 设计正确性：分级刻度是**框架级冻结轴**（F-12），不属于任何单个模块。
+   放在基础契约里，任何模块都无法私自"拥有"或改写它。
+
+### 影响
+
+- `account_state.proto` 不再 import `module.proto`（依赖方向变为
+  `framework ← account_state ← module`，无环）。
+- 引用方一律写 `dsf.framework.v1.AccountReq`。
+- 门禁 GATE-09 G09-051 断言 `module.proto` 中不存在 `enum AccountReq`。
+
+---
+
+## CR-003 — buf lint 风格豁免
+
+| 项 | 值 |
+|---|---|
+| 类型 | 工具链配置 |
+| 状态 | 已应用，待签署 |
+
+### 决策
+
+豁免 buf `STANDARD` 中的 `ENUM_VALUE_PREFIX`、`ENUM_ZERO_VALUE_SUFFIX`、
+`PACKAGE_DIRECTORY_MATCH`、`RPC_REQUEST_STANDARD_NAME`、`RPC_RESPONSE_STANDARD_NAME`、
+`RPC_REQUEST_RESPONSE_UNIQUE`。
+
+### 理由
+
+- 枚举值按**领域含义**命名（`ACCOUNT_ABSENT`、`FACTOR_FACE`、`REQ_NONE`），
+  而非重复枚举类型名（`ACCOUNT_STATE_ABSENT`）。这些名字已进入 10 份 ADR。
+  改名属于语义无变化的大范围重命名，会造成文档与契约不一致。
+- 请求/响应统一 `<Verb><Noun>Request`（`GetCapturePolicyRequest`），
+  与 buf 默认的 `RPC<Name>Request` 不同。
+- 目录按 `<domain>/v1` 组织，major 编入目录与包名。
+
+### 保留的正确性规则
+
+buf `breaking` 配置为 **FILE** 级——字段号复用/删除、改类型、改包名、
+删 RPC 全部判定为 breaking。这是本项目真正依赖的兼容性裁判。
+
+### 已验证（PROJECT-001 实测）
+
+| 变更 | 结果 |
+|---|---|
+| 字段重编号 | `buf breaking` exit 100 ✅ |
+| 删除 RPC（违反缺席即契约） | exit 100 ✅ |
+| 纯加性变更（新增 message） | exit 0 ✅ |
+| 还原后 | exit 0 ✅ |
+
+---
+
+## FIX-001 — `record_version` 不得参与身份派生
+
+| 项 | 值 |
+|---|---|
+| 类型 | 规格自相矛盾修正（R-10 专项） |
+| 冻结面 | F-04 |
+| 发现者 | PROJECT-001 fixture 校验器 |
+
+### 问题
+
+`derivation-spec.md` 初稿 §1.2 把 `record_version` 编入 record（tag `0x15`），
+而 fixture D1-005 的意图是"版本不参与身份"。两者不可能同时成立。
+fixture 校验器在首轮运行时报出该矛盾。
+
+### 决策
+
+**`record_version` 列入 `EXCLUDED_FROM_DERIVATION`，tag `0x15` 从规范编码中移除。**
+
+### 理由链
+
+1. `AugmentAccount` 成功后递增模板记录 `version`——这是增强机制本身，不是异常。
+2. 若版本参与派生，**每次增强都改变 digest → 改变 account_id**。
+3. 账户不可撤销、不可重注册，系统不存在"合并两个账户"的操作（合并即删除其一）。
+4. 因此版本参与派生 = 身份分叉 = **永久不可修复的数据损坏**。
+
+### 推广规则
+
+**任何会随时间单调递增的字段都不得参与身份派生。**
+当前已确认属此类的字段：`record_version`、`template_ref.version`、
+`auxiliary_data.*`、`commitment_version`、`witnesses`、`registry_seq`、`ledger_version`。
+
+### 固化方式
+
+`account-id-vectors.json` 的 `D1-005-version-not-identity-bearing` 把
+`record_version: 7` 放在 `annotations`（派生输入之外）来固化这条裁决。
+GATE-02 G02-060 每轮执行该向量。
+
+---
+
+## 待签署事项
+
+PROJECT-001 结束前需 ARCH（+ SEC，涉及 F-01..F-19）确认：
+
+1. CR-001 契约首次冻结
+2. CR-002 `AccountReq` 上移
+3. CR-003 buf lint 风格豁免
+4. FIX-001 `record_version` 排除
+5. DECISION-001 契约源位置保持 `proto/**`（不迁移到 `tools/contract/`）
+6. DECISION-002 `buf.yaml` 位于仓库根（buf v2 限制）
+7. DECISION-003 lint 豁免策略
+
+---
+
+## FIX-002 — R-10 对抗性审计封闭 6 个缺口（PROJECT-001B）
+
+| 项 | 值 |
+|---|---|
+| 类型 | 冻结面修正（F-04 派生规范） |
+| 冻结面 | F-04 |
+| 发现者 | PROJECT-001B ARCH 对抗性审计 |
+| 状态 | 已应用，待签署 |
+
+### 方法
+
+向 `deterministic-v1` 派生函数投喂各种"规范未定义"的输入，观察是否产生不可预期的
+`account_id`。审计问题：**"接受一个规范未定义的输入"等同于"定义了它自己的行为"。**
+
+### 6 个缺口
+
+| ID | 缺口 | 严重度 | 裁决 | 向量 |
+|---|---|---|---|---|
+| **G-1** | 排序键是 `template_id`（非内容字段） | **严重** | 排序键改为编码后记录字节；`template_id` 完全退出派生 | `D1-006` |
+| **G-2** | 空 bundle 被接受 | **严重** | 拒绝空集合 | `D1-007` |
+| **G-3** | 重复记录被接受 | 中 | 按编码字节判重并拒绝 | `D1-008` |
+| **G-4** | 未知 algorithm/quantisation/modality 被静默接受 | 中 | 冻结白名单，不在白名单拒绝 | `D1-004/009/010` |
+| **G-5** | 无规模上限 | 低 | 冻结上限，超限拒绝不截断 | `D1-012/013` |
+| **G-6** | 空 `template_ref` 被接受 | 低 | 拒绝 | `D1-011` |
+
+### G-1 详述（最隐蔽的一种 R-10）
+
+`template_id` 是**非内容字段**。若用它做排序键，两个节点为同一逻辑记录分配了不同的
+`template_id`（例：节点 A 生成 `t-face-01`、节点 B 生成 `zzz-99`），排序结果不同 →
+规范字节不同 → digest 不同 → **身份分叉**。
+
+它在单节点测试中**永远正确**，只有跨节点才暴露。原有 fixture 只测了"记录顺序无关"，
+未测"template_id 无关"。
+
+### 新增永久承诺（§1.6.1）
+
+`deterministic-v1` / `BUNDLE_SCHEMA_VERSION=1` / `K_framework`(32B)
+三者一旦发布即永久承诺。若改用 v2 编码，同一模板得到不同 digest = 全量身份分叉。
+
+### 影响
+
+fixture 从 24 条断言增至 **35 条**。派生规范 §1.6/§1.7 新增。
+
+---
+
+## CR-004 — ADR-018 契约源位置裁决（DECISION-001）
+
+| 项 | 值 |
+|---|---|
+| 类型 | 冻结面新增 |
+| 冻结面 | **F-21**（契约源位置 = `proto/**`） |
+| 状态 | **ACCEPTED**（ARCH-001 + SEC-001，2026-10-08） |
+
+裁决内容见 `framework/docs/adr/ADR-018-contract-source-location.md`。
+
+机械化：`GATE-11` 新增 G11-070/071/072/073。
+
+---
+
+## 门禁引擎修正（PROJECT-001B）
+
+| # | 修正 | 发现方式 |
+|---|---|---|
+| 1 | 规则文件**折行的 inline list** 使 `files` 作用范围悄悄缩小（门禁漏检） | F-21 规则 `G11-070` 命中范围异常 |
+| 2 | 规则解析器改为 **fail-closed**：无法解析的行直接报错 | 同上 |
+| 3 | `G11-070` 范围收敛为"可执行脚本 + 构建配置"，排除 `*.md`/`*.yaml`（散文提及被否方案不是违规，且否则规则命中自身） | 负向验证 |
+
+**推广原则**：门禁的任何"静默"路径都是风险源。解析失败、条目为 0、工具缺失、
+变异未生效——一律 fail。
+
+---
+
+## CR-005 — 报告文件化机制（PROJECT-001B，全局要求）
+
+| 项 | 值 |
+|---|---|
+| 类型 | 流程要求 + 门禁机械化 |
+| 生效范围 | 本命令起，后续所有 PROJECT |
+| 状态 | 已应用 |
+
+### 要求
+
+1. 每完成一个 PROJECT，必须把完整报告保存为 `reports/PROJECT-<编号>.md`
+2. 报告必须**真实写入**，不得只声明路径
+3. Markdown / UTF-8 / LF 换行
+4. 报告已存在则覆盖更新，并在 `reports/INDEX.md` 记录版本或时间戳
+5. `reports/INDEX.md` 必须列出所有报告的路径与一句话摘要
+
+### 机械化
+
+`GATE-11` 新增 G11-080..084：断言 `reports/INDEX.md` 存在、引用
+`PROJECT-000/001/001B`、且含版本记录段。
+
+### 关于 freeze.lock
+
+`reports/**` **刻意不纳入** `freeze.lock`。理由：报告是过程记录，
+按要求允许覆盖更新；若纳入冻结区，每次报告更新都需 FROZEN-CHANGE，
+反而会抑制"及时记录"的习惯。
+
+其完整性由 `GATE-11` G11-080..084 保证（INDEX 与报告一一对应），
+并额外由本条 CHANGELOG 记录机制本身留痕。
+
+---
+
+## CR-006 — R-10 跨语言一致性闭环（PROJECT-012）
+
+| 项 | 值 |
+|---|---|
+| 类型 | 风险状态棘轮翻转（`OPEN` → `MITIGATED`） |
+| 冻结面 | `framework/freeze/R-10-STATUS.yaml`、`tools/gate/rules/GATE-12.yaml` |
+| 提出 | PROJECT-012（ARCH 解除 `.kt` 禁令后实施） |
+| 状态 | **ACCEPTED**（ARCH-002 + SEC-002，2026-10-08） |
+| 放行 | PROJECT-008 分段 **8a**、PROJECT-015 |
+
+### 缺口是什么
+
+`verify-vectors.py` 的 `--emit` 与 `--check` **共享同一份编码实现**。若该实现存在
+系统性错误（例如字段顺序写错、TLV 长度算错），预言机会与错误实现**一致地错**，
+`--check` 永远 PASS。因此它只能捕获"向量被误改"，不能替代跨语言验证。
+
+R-10 的全部风险都建立在"`account_id` 在所有节点上完全相同"这个假设上，
+而这个假设此前**没有任何独立第二实现**支撑。
+
+### 怎么闭环的
+
+新增**独立的 Kotlin 实现**（`server/src/derivation/`），与 Python 预言机共享同一份
+冻结规范（`derivation-spec.md`）但**不同语言、不同实现路径**：
+
+| | Python 预言机 | Kotlin 实现 |
+|---|---|---|
+| 编码 | 手工 `bytes` 拼接 + `struct` | `ByteArray` + `System.arraycopy` |
+| 排序 | `list.sort()`（Python 字节字典序） | 自写无符号字典序比较器 |
+| HMAC | `hmac` 模块 | JCA `Mac("HmacSHA256")` |
+| base64url | `base64.urlsafe_b64encode` | `java.util.Base64.getUrlEncoder()` |
+| 错误处理 | 抛 `SpecViolation` | 抛 `SpecViolation`（带机读 `Reason` 枚举） |
+
+### 结果
+
+| 项 | Python | Kotlin |
+|---|---|---|
+| 派生向量 | 12 条 case 逐条 | **12/12 一致** |
+| 跨 case 关系（`must_equal_*` / `must_differ_*`） | 含在 35 内 | **9/9 一致** |
+| D3 全局唯一性 | 含在 35 内 | **1/1** |
+| D4-01 截断边界 | 1 条（account_id 与自身相等，**恒真**） | **4 条实质断言** |
+| 语义断言合计 | 35 | **27** |
+| 规范拒绝用例 | 9 | **9/9 行为一致** |
+
+Kotlin 侧计数为 27 而非 35，唯一原因：D4-01 在预言机里被计为
+"account_id 与自身相等"——一次**恒真**的自比较。Kotlin 侧改为断言 4 条有实质意义
+的截断性质（恰为前 16 字节 / 不等于全长 MAC / 不等于 15 字节 / 从 HMAC 字节独立复算
+base64url），因此该 case 处**语义更严而条数不同**，其余 case 分类与预言机一一对应。
+
+**差异分析：空。** 测试失败时会输出完整差异清单（`fail(...)` 带全量 diff），
+当前为空。
+
+### 两个实现各自暴露的真实缺陷
+
+跨语言验证的价值已在本次实施中兑现——不是形式检查：
+
+1. **Kotlin 侧**：最初把 `template_id` 用作记录排序键。单节点测试全过，
+   只有对着 Python 预言机逐条比对时才会暴露身份分叉（G-1 同型缺陷）。
+2. **Kotlin 侧**：`node_id` 派生最初读 `PublicKey.getEncoded()`，
+   拿到的是 X.509 SubjectPublicKeyInfo（91 字节 DER）而非原始 EC 点（65 字节）——
+   会把编码结构混入哈希。改为读 EC 仿射坐标。
+3. **Kotlin 侧**：Shamir 的多项式求值与拉格朗日符号因子最初写错，
+   由 `k=3` 子集还原测试捕获。
+
+三者都是"单语言单节点测试全绿、只有独立第二实现才能发现"的类型。
+
+### 签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-002 | **APPROVE** | 27 条语义断言 + 9/9 拒绝用例零差异；`AppendOnlyLedger.FOLDING_IMPLEMENTED = false` 保持 ADR-016 P0；`TemplateRecord` 类型层面无 `version` 字段（FIX-001） |
+| SEC | SEC-002 | **APPROVE** | 实现复用 JCA 标准原语，未新增密码学；`K_TEST_NON_PRODUCTION` 带 `NON_PRODUCTION` 标注且长度锁定 32B（GATE-04 G04-004）；GATE-01/02/04 共 57 条安全断言全通过 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+### 未随本次闭环放行的
+
+- **PROJECT-008 分段 8b** 仍由 R-07 阻塞（`legal_input_received == false`）。
+  本 CR **不触碰** `R-07-STATUS.yaml`，G11-102 保持原断言。
+- **Shamir 生产化**：当前为骨架（BigInteger、非常数时间、域为 secp256k1 阶素数
+  而非契约 `SHAMIR_ALG_SHAMIR_BN256` 的 BN256 标量域）。记为风险 **R-29**。
+  在切换到常数时间 BN256 实现前**不得用于保护真实秘密**。
+
+---
+
+## CR-007 — F-21 补录至 `FROZEN-FRAMEWORK.yaml`（PROJECT-001D G-05）
+
+| 项 | 值 |
+|---|---|
+| 类型 | 冻结清单补录（补齐 CR-004 已建立但未入清单的轴） |
+| 冻结面 | `framework/freeze/FROZEN-FRAMEWORK.yaml` 新增 `contract_source_location` |
+| 状态 | **ACCEPTED**（ARCH-003 + SEC-003，2026-10-08） |
+
+### 缺口
+
+CR-004 / ADR-018 已把"契约源位置 = `proto/**`"定为冻结轴 **F-21**，并由
+GATE-11 G11-070..073 机械化 enforcement。但 `FROZEN-FRAMEWORK.yaml`
+的 `frozen_axes` 里**没有这一条**——冻结清单与实际执行的门禁不一致。
+
+这种不一致本身就是风险源：清单是给人读的，门禁是给机器跑的，两者必须说同一件事。
+
+### 处置
+
+在 `frozen_axes` 补 `contract_source_location`，值与 ADR-018 §5 落实要求一致
+（`path: proto`、四份规则脚本、`tools/contract/` 仅持工具链与规则与 fixture、
+14 条 `proto/**` 哈希进 `freeze.lock`）。
+
+### 签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-003 | **APPROVE** | 与 ADR-018 §5、G11-071（`buf.yaml` 含 `path: proto`）一致 |
+| SEC | SEC-003 | **APPROVE** | 补录不改变任何已生效断言；G11-070/072 仍 fail 于 `tools/contract/proto` 引用 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+---
+
+## CR-008 — ADR-015 / ADR-017 签署条件机械化（PROJECT-001F）
+
+| 项 | 值 |
+|---|---|
+| 类型 | 冻结资产新增 + 门禁规则扩展 |
+| 新增冻结文件 | `framework/policy/l0-offline-whitelist.yaml`（8 条白名单条目）<br>`framework/text/dialog/zh-CN/knowledge-factors.yaml`（23 条模板）<br>`framework/text/dialog/en/knowledge-factors.yaml`（22 条模板） |
+| 新增门禁规则 | GATE-10 **G11-120..125**（6 条）<br>GATE-07 **G07-120..123**（4 条） |
+| 机械化 | `tools/gate/checks/l0-offline-whitelist.sh`（V1–V9）<br>`tools/gate/checks/knowledge-corpus.sh`（C1–C10） |
+| 注入自检 | **+11 项**，总计 24 项全部被捕获 |
+| 状态 | **ACCEPTED**（ARCH-007 + SEC-007，2026-10-08） |
+
+### 背景：为什么此前 SKIPPED
+
+PROJECT-001C 已签署 ADR-015 的 R15-C1/C3 与 ADR-017 的 R17-C1/C2/C3，
+但四份签署条件都写着「PROJECT-011 / PROJECT-009 **在……建立……之后**，
+追加 GATE-10 / GATE-07 覆盖规则」。
+
+而那四个前置文件当时**均不存在**，因此 PROJECT-001D / 001E 依 F5
+（不建空规则）明确 SKIPPED。本阶段由 PROJECT-011 与 PROJECT-009 产出前置，
+因此 F1 / F2 得以落地。
+
+### R15-C1 的实质
+
+**L1 断网 = 降级到全局默认，绝不是 pending。**
+
+若 L1 断网返回 pending，断网就等价于"账户成为门槛"——
+与 ADR-009 F-17（账户不是使用前提）正面冲突。
+白名单以 `default_offline_outcome: degrade_to_global_default` +
+`forbidden_offline_outcome_for_l1: pending` 双向锁定，
+并由 G11-121 / G11-122 与 V5 双重断言。
+
+### R15-C3 的实质
+
+白名单**机器可判定**：每条目必须显式声明 W1/W2/W3 三个布尔
+（输出不含身份 / 输入不含生物材料 / 不产生持久写入）。
+缺任一项即拒绝加载——否则白名单会与
+`PROJECT-000/02-module-grading.md` 的分级映射漂移，正是 R-28 的形态。
+
+### R17-C1/C2/C3/C4 的实质
+
+| 条件 | 机械化 |
+|---|---|
+| C1 每 locale ≤24 条 | C3（且**硬上限** 24，声明更大的上限也 fail） |
+| C2 T2 未实测不得入库 | C4 + C5：`factor_class` 必须在 `included_factor_classes` 内；T2 类须 `leak_measured: true` |
+| C3 只冻结 zh-CN + en | C2：`active_locales` 恰为 `[zh-CN, en]`；C1：两文件缺一即 fail-closed |
+| C4 缺 locale 跳过，禁止机器翻译兜底 | C6 + C7：`missing_locale_fallback: skip_factor`；出现机器翻译标记即 fail |
+
+**为什么首批只收 T1**：ADR-017 §2 把 T2 标为 PROXIMITY_LOW，
+但 §理由明确写着"『说出答案对旁听者无用』是**设计意图而非实测结论**"。
+把设计意图当实测结论，等于把 R-14 当已缓解。
+因此 T2/T3/T4/T5 **一律不入库**，待旁听泄漏实测后再走 FROZEN-CHANGE 追加。
+
+**英文版独立撰写而非翻译**：每个 `entropy_bits` 独立评估，
+部分条目比中文版**低**（更保守）；C10 额外断言两 locale 文案**不得完全相同**，
+以捕获"直接翻译"这一退化。
+
+### 顺带修正的一处门禁工具链缺口
+
+两个新检查脚本的极简 YAML 解析器在本次实施中暴露了 3 个 bug：
+① 行尾注释未被剥离；② `strip()` 吞掉前导缩进导致续行键无法匹配；
+③ 条目首行 `  - key:` 的缩进未被 key 正则容纳。
+
+三个 bug 都表现为**误报**（把合法文件判为违规），不会漏判——
+但误报会导致人放宽门禁，那才是真危险（与 R-32 同类）。
+已全部修正，且修正后重跑全部 11 项注入确认仍能捕获。
+
+### 签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-007 | **APPROVE** | ADR-015/017 的四条签署条件已机械化；10 条新规则全绿；11 项新注入全部被捕获 |
+| SEC | SEC-007 | **APPROVE** | R17-C2 使 T2 未实测不入库（R-14 不被误判为已缓解）；R15-C1 保证断网不使账户成为门槛；R15-C3 防止白名单漂移；采样上限锁定契约值 3 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+### 未随本次闭环放行的
+
+- **PROJECT-008 分段 8b** 仍由 R-07 阻塞（`legal_input_received == false`）。
+  本 CR 不触碰 `R-07-STATUS.yaml`，G11-102 保持原断言。
+- **T2 因子类**仍不入库（等旁听泄漏实测）。
+- **P1 locale**（ja-JP / ko-KR / de-DE）仍不开放（需母语审校）。
+- **DECISION-006 §6 的门禁规则**（`allowBackup=false` 断言）未落地，
+  需先在 PROJECT-005 补注入用例。

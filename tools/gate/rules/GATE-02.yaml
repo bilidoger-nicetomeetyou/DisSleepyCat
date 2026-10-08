@@ -1,0 +1,195 @@
+gate: GATE-02
+title: 账户唯一性、派生函数、不可删除、不可硬件绑定、见证门槛、R-10 一致性 fixture
+
+# ADR-006 (F-04/F-05/F-06/F-07/F-19) + ADR-005 F-19。
+# R-10（跨节点派生不一致导致同一人产生两个永久不可合并的账户）
+# 是本项目唯一会造成永久不可修复数据损坏的缺陷，因此 fixture 是硬门禁。
+
+rules:
+  # --- 派生函数冻结 (F-04) ---
+  - id: G02-001
+    check: constant_present
+    files: [proto/account/v1/account.proto]
+    literal: 'base64url( HMAC-SHA256( K_framework, canonical_template_digest ) )[0..16 bytes]'
+    severity: block
+  - id: G02-002
+    check: field_absent
+    files: [proto/account/v1/account.proto]
+    message: ResolveAccountRequest
+    field: account_id_override
+    severity: block
+  - id: G02-005
+    check: field_absent
+    files: [proto/account/v1/account.proto]
+    message: ResolveAccountRequest
+    field: account_id
+    severity: block
+  - id: G02-003
+    check: lock_digest
+    path: tools/contract/fixtures/derivation-spec.md
+    severity: block
+
+  # --- 不可删除 / 不可撤销 (F-05) ---
+  - id: G02-010
+    check: proto_rpc_absent
+    files: [proto/account/v1/account.proto]
+    rpc: DeleteAccount
+    severity: block
+  - id: G02-011
+    check: proto_rpc_absent
+    files: [proto/account/v1/account.proto]
+    rpc: RevokeAccount
+    severity: block
+  - id: G02-012
+    check: proto_rpc_absent
+    files: [proto/account/v1/account.proto]
+    rpc: CreateAccount
+    severity: block
+  - id: G02-013
+    check: proto_rpc_absent
+    files: [proto/account/v1/account.proto]
+    rpc: UnlinkAccount
+    severity: block
+  - id: G02-014
+    check: proto_rpc_absent
+    files: [proto/account/v1/account.proto]
+    rpc: ResetAccount
+    severity: block
+  - id: G02-015
+    check: proto_rpc_absent
+    files: [proto/storage/v1/storage.proto]
+    rpc: Delete
+    severity: block
+  - id: G02-016
+    check: proto_rpc_absent
+    files: [proto/storage/v1/storage.proto]
+    rpc: Update
+    severity: block
+  - id: G02-017
+    check: proto_rpc_absent
+    files: [proto/storage/v1/storage.proto]
+    rpc: Truncate
+    severity: block
+  - id: G02-018
+    check: proto_rpc_absent
+    files: [proto/storage/v1/storage.proto]
+    rpc: GetPlaintext
+    severity: block
+  - id: G02-019
+    check: regex_absent
+    files: [proto/storage/v1/storage.proto, proto/account/v1/account.proto]
+    pattern: '(?i)\b(tombstone|soft_delete)\s*\('
+    severity: block
+
+  # --- 账户状态机无 REVOKED/DELETED (F-05) ---
+  - id: G02-020
+    check: proto_enum_value_absent
+    files: [proto/account_state/v1/account_state.proto, proto/account/v1/account.proto]
+    value: ACCOUNT_REVOKED
+    severity: block
+  - id: G02-021
+    check: proto_enum_value_absent
+    files: [proto/account_state/v1/account_state.proto, proto/account/v1/account.proto]
+    value: ACCOUNT_DELETED
+    severity: block
+  - id: G02-022
+    check: regex_absent
+    files: [proto/account/v1/account.proto]
+    pattern: '(?i)permanence.*REVOCABLE\b'
+    severity: block
+
+  # --- 硬件不绑定账户 (F-07) ---
+  - id: G02-030
+    check: field_absent
+    files: [proto/account/v1/account.proto]
+    message: Account
+    field: node_id
+    severity: block
+  - id: G02-031
+    check: field_absent
+    files: [proto/account/v1/account.proto]
+    message: Account
+    field: device_id
+    severity: block
+  - id: G02-032
+    check: field_absent
+    files: [proto/account/v1/account.proto]
+    message: TemplateBundle
+    field: node_id
+    severity: block
+  - id: G02-033
+    check: field_absent
+    files: [proto/account/v1/account.proto]
+    message: TemplateBundle
+    field: device_id
+    severity: block
+  - id: G02-034
+    check: regex_absent
+    files: [proto/account/v1/account.proto]
+    pattern: '(?i)\b(hardware_id|imei|serial_number)\b'
+    severity: block
+
+  # --- 辅助数据非身份性 (A3) ---
+  - id: G02-035
+    check: constant_present
+    files: [proto/account/v1/account.proto]
+    literal: 'A6: 本 message 内不得出现 node_id / device_id / hardware 字段'
+    severity: block
+  - id: G02-036
+    check: regex_present
+    files: [proto/account/v1/account.proto]
+    pattern: 'IDENTITY_BEARING 永久保留'
+    severity: block
+
+  # --- 见证门槛 >= 2 (F-19) ---
+  - id: G02-040
+    check: regex_present
+    files: [proto/storage/v1/storage.proto]
+    pattern: '>= 2 个不同节点凭证'
+    severity: block
+  - id: G02-041
+    check: regex_absent
+    files: [proto/storage/v1/storage.proto]
+    pattern: '(?i)witness_threshold\s*=\s*1\b'
+    severity: block
+  - id: G02-042
+    check: field_absent
+    files: [proto/storage/v1/storage.proto]
+    message: LedgerEntry
+    field: witness_threshold
+    severity: block
+
+  # --- 写入授权 (T5) ---
+  - id: G02-050
+    check: message_present
+    files: [proto/storage/v1/storage.proto]
+    message: WriteAuthorization
+    severity: block
+  - id: G02-051
+    check: regex_present
+    files: [proto/storage/v1/storage.proto]
+    pattern: '^\s*WriteAuthorization\s+authorization\s*=\s*\d+;'
+    severity: block
+
+  # --- R-10 一致性 fixture（最高优先级硬门禁）---
+  - id: G02-060
+    check: run_script
+    script: tools/contract/fixtures/run-fixtures.sh
+    timeout: 300
+    severity: block
+  - id: G02-061
+    check: lock_digest
+    path: tools/contract/fixtures/account-id-vectors.json
+    severity: block
+  - id: G02-062
+    check: lock_digest
+    path: tools/contract/fixtures/same-person.json
+    severity: block
+  - id: G02-063
+    check: lock_digest
+    path: tools/contract/fixtures/different-person.json
+    severity: block
+  - id: G02-064
+    check: lock_digest
+    path: tools/contract/fixtures/collision-boundary.json
+    severity: block

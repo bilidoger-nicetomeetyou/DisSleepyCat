@@ -1,0 +1,319 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A3 capture.proto — 渐进式采集、质量判断、状态机
+//
+// 依据: ADR-001 (前端只采集) / ADR-002 (管道 L0/L1)
+//
+// 冻结要点:
+//   C1  采集策略服务端权威。客户端只能执行、且只能更保守。
+//   C2  帧以 AEAD 密文过网；frame_aad 绑定 5 要素，帧无法跨模态/跨时槽搬运。
+//   C3  明文帧永不上网、永不落盘。设备端不存在明文写路径。
+//   C4  采集连续且静默：无快门声、无通知、无 UI 跳转。
+//   C5  渐进式采集 (CR-001 新增): 帧率从 ramp_start_fps 线性升至 target_fps，
+//       用于节能与热控制；ramp 由服务端下发，客户端不得加速。
+//   C6  逐帧质量判断 (CR-001 新增): 质量判定在客户端做"廉价预筛"，
+//       但 verdict 仅作服务端决策输入；客户端不得据此改写注册状态。
+//       预筛只允许"丢弃明显不可用的帧"，不得用于挑选"最佳帧"刷高一致性
+//       (ADR-008 §8.3 的核心防线)。
+
+syntax = "proto3";
+
+package dsf.capture.v1;
+
+import "framework/v1/framework.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.capture.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/capture/v1;capturev1";
+
+enum Modality {
+  MODALITY_UNKNOWN = 0;
+  MODALITY_VIDEO_RGB = 1;
+  MODALITY_VIDEO_IR = 2;
+  MODALITY_AUDIO_PCM = 3;
+  MODALITY_IMU = 4;
+  MODALITY_DEPTH = 5;
+  reserved 100 to 199;
+}
+
+// ---------------------------------------------------------------------------
+// 采集状态机 (CR-001 新增)
+// ---------------------------------------------------------------------------
+// 合法相变:
+//   IDLE -> WAITING_PERMISSION -> WARMING -> ACTIVE -> THROTTLED -> DRAINING -> STOPPED
+//   WAITING_PERMISSION -> DEGRADED_NO_PERMISSION        (权限被拒, 静默)
+//   WARMING -> DEGRADED_QUALITY                          (持续不可用, 不提示)
+//   ACTIVE <-> THROTTLED                                 (可逆)
+//   任意 -> DRAINING                                     (回压/策略)
+// 禁止相变: STOPPED -> ACTIVE (需重新 OpenSession)
+// 所有相变必须携带 CaptureStateTransition 审计事件。
+enum CaptureState {
+  CAPTURE_UNKNOWN = 0;
+  CAPTURE_IDLE = 1;
+  CAPTURE_WAITING_PERMISSION = 2;
+  CAPTURE_WARMING = 3;
+  CAPTURE_ACTIVE = 4;
+  CAPTURE_THROTTLED = 5;
+  CAPTURE_DRAINING = 6;
+  CAPTURE_STOPPED = 7;
+  // 权限缺失。静默降级，不提示、不重试弹窗 (O4)。
+  CAPTURE_DEGRADED_NO_PERMISSION = 8;
+  // 传感器质量不足 (光线/噪声)。继续观察，不提示。
+  CAPTURE_DEGRADED_QUALITY = 9;
+  reserved 100 to 199;
+}
+
+enum CaptureTransitionCause {
+  CAUSE_UNKNOWN = 0;
+  CAUSE_POLICY_UPDATE = 1;
+  CAUSE_PERMISSION_GRANTED = 2;
+  CAUSE_PERMISSION_DENIED = 3;
+  CAUSE_BACKPRESSURE = 4;
+  CAUSE_THERMAL = 5;
+  CAUSE_BATTERY_SAVER = 6;
+  CAUSE_FOREGROUND_CHANGED = 7;
+  CAUSE_NETWORK_DEGRADED = 8;
+  CAUSE_OPERATOR_CLOSE = 9;
+  CAUSE_QUALITY_SUSTAINED_LOW = 10;
+  reserved 100 to 199;
+}
+
+message CaptureStateTransition {
+  CaptureState from = 1;
+  CaptureState to = 2;
+  CaptureTransitionCause cause = 3;
+  int64 at_unix_ms = 4;
+  // 触发该相变的策略版本，便于回溯。
+  uint64 policy_version = 5;
+  reserved 6 to 25;
+}
+
+// ---------------------------------------------------------------------------
+// 渐进式采集策略 (CR-001 新增, C5)
+// ---------------------------------------------------------------------------
+
+message RampPlan {
+  // 起始帧率 (低功耗/避免热冲击)。
+  uint32 ramp_start_fps = 1;
+  // 目标帧率。
+  uint32 target_fps = 2;
+  // 从 start 线性升到 target 的总时长。
+  uint32 ramp_duration_ms = 3;
+  // 升温期丢弃的帧数 (传感器稳定前不可用)。
+  uint32 warmup_discard_frames = 4;
+  reserved 5 to 24;
+}
+
+message CapturePolicy {
+  uint32 video_fps = 1;
+  uint32 video_width = 2;
+  uint32 video_height = 3;
+  repeated Modality modalities = 4;
+  // 背压下丢弃最旧帧: 丢弃优于缓存 (ADR-002 §替代方案)。
+  bool drop_oldest_first = 5;
+  // 内存中最多同时存在的帧数 (硬上限)。
+  uint32 max_inflight_frames = 6;
+  RampPlan ramp = 7;  // C5
+  QualityGate gate = 8;  // C6
+  bytes policy_signature = 9;
+  uint64 policy_version = 10;
+  // 该策略适用的管道阶段，例如 "register" / "verify" / "liveness"。
+  string pipeline_stage = 11;
+  reserved 12 to 31;
+}
+
+// ---------------------------------------------------------------------------
+// 逐帧质量判断 (CR-001 新增, C6)
+// ---------------------------------------------------------------------------
+
+message QualityThresholds {
+  float min_sharpness = 1;
+  float min_brightness = 2;
+  float max_brightness = 3;  // 过曝同样不可用
+  float min_pose_reliability = 4;
+  float max_occlusion = 5;
+  float max_noise = 6;
+  float min_face_detected = 7;
+  reserved 8 to 27;
+}
+
+message QualityGate {
+  QualityThresholds thresholds = 1;
+  // 连续 N 帧低于阈值才判定为持续低质量 (抗抖动)。
+  uint32 sustain_frames = 2;
+  reserved 3 to 22;
+}
+
+// 全部为 0..1 归一化值。客户端计算，服务端复算并可覆盖。
+message FrameQuality {
+  float sharpness = 1;
+  float brightness = 2;
+  float pose_reliability = 3;
+  float occlusion = 4;
+  float noise = 5;
+  uint32 face_count = 6;
+  reserved 7 to 26;
+}
+
+enum QualityVerdict {
+  QUALITY_UNKNOWN = 0;
+  // 可用于下游。
+  QUALITY_ACCEPT = 1;
+  // 短暂不可用：丢弃并等待下一帧，不改变任何状态。
+  QUALITY_REJECT_RESCHEDULE = 2;
+  // 明确不可用：丢弃。
+  QUALITY_REJECT_DISCARD = 3;
+  // FROZEN 永久保留:
+//   QUALITY_ACCEPT_BEST / QUALITY_SELECT_BEST_FRAME 不得存在。
+//   "挑选最佳帧"会破坏 ADR-008 的跨会话一致性防线 (见 C6)。
+  reserved 100 to 199;
+}
+
+// ---------------------------------------------------------------------------
+// 会话与帧
+// ---------------------------------------------------------------------------
+
+message CaptureSession {
+  string session_id = 1;
+  CapturePolicy policy = 2;
+  // 32 字节对称密钥引用，经 mTLS 协商；密钥本身永不出现在消息里。
+  bytes session_key_ref = 3;
+  CaptureState state = 4;
+  int64 started_at_unix_ms = 5;
+  int64 max_duration_ms = 6;
+  reserved 7 to 26;
+}
+
+message CaptureFrame {
+  // 会话内单调，从 0 开始，永不复用。
+  uint64 frame_seq = 1;
+  Modality modality = 2;
+  // 设备单调采集时钟，微秒。
+  int64 capture_ts_us = 3;
+  // AEAD 密文。FROZEN alg: AES-256-GCM。
+  bytes frame_ciphertext = 4;
+  // AD = canonical(meta.request_id, session_id, frame_seq, modality,
+  //                capture_ts_us)。防止帧被搬到别的模态或时槽。
+  bytes frame_aad = 5;
+  bytes nonce = 6;  // >= 12 bytes, 会话密钥下唯一
+  uint32 width = 7;
+  uint32 height = 8;
+  FrameQuality quality = 9;  // C6
+  QualityVerdict verdict = 10;  // C6
+  dsf.framework.v1.Meta meta = 11;
+  reserved 12 to 31;
+}
+
+message CaptureAck {
+  uint64 frame_seq = 1;
+  // 服务端已持久接受(进入推理阶段)的最高连续 seq。
+  uint64 acked_through_seq = 2;
+  // 服务端可实时收缩流 (例如用户开始说话)。
+  CapturePolicy revised_policy = 3;
+  bool session_terminated = 4;
+  // 服务端对客户端质量预筛的裁决 (C6: 客户端判定不可信)。
+  FrameQuality server_quality = 5;
+  reserved 6 to 25;
+}
+
+// 生命周期信号。只携带元数据，绝不携带生物数据。
+message SessionSignal {
+  enum Kind {
+    KIND_UNKNOWN = 0;
+    KIND_SCREEN_ON = 1;
+    KIND_SCREEN_OFF = 2;
+    KIND_FOREGROUND_CHANGED = 3;
+    KIND_NETWORK_DEGRADED = 4;
+    KIND_THROTTLE_ENTERED = 5;
+    KIND_APP_BACKGROUND = 6;
+  }
+  Kind kind = 1;
+  dsf.framework.v1.Meta meta = 2;
+  reserved 3 to 22;
+}
+
+// 帧成批上行，使采集永不被单帧阻塞，且背压时可整批丢弃。
+message CaptureBatch {
+  string session_id = 1;
+  repeated CaptureFrame frames = 2;
+  reserved 3 to 22;
+}
+
+message GetCapturePolicyRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string pipeline_stage = 2;
+  reserved 3 to 22;
+}
+
+message GetCapturePolicyResponse {
+  dsf.framework.v1.Meta meta = 1;
+  CapturePolicy policy = 2;
+  reserved 3 to 22;
+}
+
+message OpenSessionRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string pipeline_stage = 2;
+  repeated Modality modalities = 3;
+  // 不透明 TEE 绑定种子引用。NEVER: 序列号 / IMEI。
+  bytes session_seed_ref = 4;
+  reserved 5 to 24;
+}
+
+message OpenSessionResponse {
+  dsf.framework.v1.Meta meta = 1;
+  CaptureSession session = 2;
+  reserved 3 to 22;
+}
+
+message GetCaptureStateRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string session_id = 2;
+  reserved 3 to 22;
+}
+
+message GetCaptureStateResponse {
+  dsf.framework.v1.Meta meta = 1;
+  CaptureState state = 2;
+  repeated CaptureStateTransition transitions = 3;
+  uint64 state_version = 4;
+  reserved 5 to 24;
+}
+
+message StreamCaptureRequest {
+  dsf.framework.v1.Meta meta = 1;
+  oneof payload {
+    CaptureBatch frames = 2;
+    SessionSignal signal = 3;
+  }
+  reserved 4 to 23;
+}
+
+message StreamCaptureResponse {
+  CaptureAck ack = 1;
+  dsf.framework.v1.Meta meta = 2;
+  reserved 3 to 22;
+}
+
+message CloseSessionRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string session_id = 2;
+  uint64 frames_sent = 3;
+  reserved 4 to 23;
+}
+
+message CloseSessionResponse {
+  dsf.framework.v1.Meta meta = 1;
+  CaptureState state = 2;
+  reserved 3 to 22;
+}
+
+service CaptureService {
+  rpc GetCapturePolicy(GetCapturePolicyRequest) returns (GetCapturePolicyResponse);
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
+  // 状态机 (CR-001 新增)
+  rpc GetCaptureState(GetCaptureStateRequest) returns (GetCaptureStateResponse);
+  // 双向长驻、静默。
+  rpc StreamCapture(stream StreamCaptureRequest) returns (stream StreamCaptureResponse);
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+  // 缺席即契约: 无 StartForegroundServiceDialog / 无任何模态或打断 RPC
+}

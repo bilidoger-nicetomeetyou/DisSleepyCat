@@ -1,0 +1,257 @@
+// PROJECT-001 / CONTRACT FROZEN
+// A8 dialog.proto — 对话挑战、知识因子、消歧
+//
+// 依据: ADR-007 (对话交叉验证) F-15 / F-16
+//
+// 冻结要点:
+//   D1  非模态、非打断。契约层无打断原语；modal_blocking / requires_user_action
+//       恒 false，且存在只为让"不可能"可被门禁测试。
+//   D2  挑战绑定。每轮新鲜 nonce 绑定 (session_id, round, candidate_set_digest,
+//       user_task_label)。上一轮或其他会话的录音完全无效。
+//   D3  有界。max_rounds FROZEN = 3。未收敛 -> DIALOG_UNRESOLVED，
+//       这是良性结果，按 ADR-009 降级，不产生任何用户可见错误。
+//   D4  因子最小化。每轮恰好一个因子，优先选"预期区分度最高且
+//       用户动作最少"的因子。因子集合冻结。
+//   D5  可静默中止。离开、遮挡、停止说话、网络变化 -> 立即 Abort。
+//   D6  知识因子 (CR-001 新增): KnowledgeFactor 显式携带熵下限与
+//       proximity_risk_class。熵低于 entropy_floor_bits 的因子必须被
+//       服务端拒绝 (ERR_DIALOG_KNOWLEDGE_FACTOR_WEAK)。
+//   D7  消歧状态 (CR-001 新增): DisambiguationState 显式表达候选集
+//       在轮次间的收缩，含 posterior 与 elimination_reason。
+
+syntax = "proto3";
+
+package dsf.dialog.v1;
+
+import "framework/v1/framework.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.dissleepycat.proto.dialog.v1";
+option go_package = "github.com/dissleepycat/dsf/gen/dialog/v1;dialogv1";
+
+enum Factor {
+  FACTOR_UNKNOWN = 0;
+  // 二次/多角度人脸。被动。
+  FACTOR_FACE = 1;
+  // 语音因子。被动/环境音。
+  FACTOR_VOICEPRINT = 2;
+  // 私密知识问答。需说话。
+  FACTOR_KNOWLEDGE = 3;
+  // 本会话交互历史特征摘要。已发生。
+  FACTOR_BEHAVIOR = 4;
+  // 呈现攻击确认。被动。
+  FACTOR_LIVENESS = 5;
+  reserved 100 to 199;
+  // 因子集合 FROZEN。新增因子需 FROZEN-CHANGE + ARCH/SEC 双签。
+}
+
+enum DialogSessionState {
+  DIALOG_UNKNOWN = 0;
+  DIALOG_ACTIVE = 1;
+  DIALOG_SETTLING = 2;
+  DIALOG_RESOLVED = 3;
+  DIALOG_ABORTED = 4;
+  DIALOG_TIMEOUT = 5;
+  reserved 100 to 199;
+}
+
+enum DialogVerdict {
+  VERDICT_UNKNOWN = 0;
+  // 候选确认。可下发 account_id。
+  VERDICT_CONFIRMED = 1;
+  // 候选被剔除，可继续下一轮。
+  VERDICT_ELIMINATED = 2;
+  // max_rounds 用尽仍未决。良性。
+  VERDICT_UNRESOLVED = 3;
+  // 用户离开/遮挡/停止响应。
+  VERDICT_ABORTED = 4;
+  reserved 100 to 199;
+}
+
+// 被动优先。禁止抢焦点、startActivity、高优先级通知、强提醒。
+enum DeliveryChannel {
+  CHANNEL_UNKNOWN = 0;
+  // FROZEN 首选默认：在用户已在使用的语音通道上自然说出。
+  CHANNEL_SPEECH = 1;
+  // 用户本来就在看的非模态表面。
+  CHANNEL_PASSTHROUGH_UI = 2;
+  // 仅物理在场提示，不含语音内容。
+  CHANNEL_PROXIMITY = 3;
+  reserved 100 to 199;
+  // 永久保留: CHANNEL_MODAL / CHANNEL_SYSTEM_OVERLAY / CHANNEL_NOTIFICATION
+}
+
+enum EliminationReason {
+  ELIM_UNKNOWN = 0;
+  ELIM_FACTOR_MISMATCH = 1;      // 本轮因子与该候选不符
+  ELIM_OUT_OF_BAND = 2;          // 后验低于保留阈值
+  ELIM_LIVENESS_REJECTED = 3;
+  reserved 100 to 199;
+}
+
+// ---------------------------------------------------------------------------
+// 知识因子 (CR-001 新增, D6)
+// ---------------------------------------------------------------------------
+
+enum ProximityRisk {
+  // 旁人旁听时可能获得的信息量。服务端按此决定是否使用该因子。
+  PROXIMITY_UNKNOWN = 0;
+  // 说出答案几乎不向旁观者泄漏有用信息。FROZEN 首选。
+  PROXIMITY_LOW = 1;
+  // 有条件泄漏，服务端须权衡区分度 vs 泄漏量。
+  PROXIMITY_CONDITIONAL = 2;
+  // 明显泄漏。仅在必要时使用并带时限。
+  PROXIMITY_HIGH = 3;
+  reserved 100 to 199;
+}
+
+message KnowledgeFactor {
+  // 冻结文案库条目 id。客户端 MUST NOT 自行拼装问题 (R6)。
+  string prompt_template_id = 1;
+  string prompt_text = 2;
+  bytes prompt_audio_ref = 3;
+  // FROZEN 下限。服务端 MUST 拒绝低于此值的因子
+  // (ERR_DIALOG_KNOWLEDGE_FACTOR_WEAK)。
+  uint32 entropy_floor_bits = 4;
+  ProximityRisk proximity_risk = 5;
+  // 每轮必须不同。服务端保证；客户端不可复用。
+  bool per_round_unique = 6;
+  // 与本轮 nonce 绑定。录音重放无效 (D2)。
+  bytes challenge_nonce = 7;
+  int64 expires_at_unix_ms = 8;
+  reserved 9 to 28;
+}
+
+// ---------------------------------------------------------------------------
+// 消歧状态 (CR-001 新增, D7)
+// ---------------------------------------------------------------------------
+
+message SurvivingCandidate {
+  uint32 candidate_index = 1;
+  float posterior = 2;
+  reserved 3 to 22;
+}
+
+message DisambiguationState {
+  uint32 round = 1;
+  uint32 max_rounds = 2;  // FROZEN = 3
+  Factor current_factor = 3;
+  repeated SurvivingCandidate surviving = 4;
+  repeated uint32 eliminated_indexes = 5;
+  map<uint32, EliminationReason> elimination_reasons = 6;
+  // 后验历史，仅供审计。不含身份。
+  repeated float posterior = 7;
+  bytes candidate_set_digest = 8;
+  int64 updated_at_unix_ms = 9;
+  reserved 10 to 29;
+}
+
+// ---------------------------------------------------------------------------
+// 挑战与应答
+// ---------------------------------------------------------------------------
+
+message StartDialogRequest {
+  dsf.framework.v1.Meta meta = 1;
+  // 来自 identification.proto 的 trigger。
+  string trigger_id = 2;
+  bytes candidate_set_digest = 3;
+  repeated uint32 candidate_indexes = 4;
+  string capture_session_id = 5;
+  // 用户当前正在做的事。对话 MUST NOT 设计为打断它 (ADR-007 §7.4)。
+  string user_task_label = 6;
+  reserved 7 to 26;
+}
+
+message DialogChallenge {
+  string session_id = 1;
+  uint32 round = 2;
+  uint32 max_rounds = 3;  // FROZEN = 3
+  Factor factor = 4;
+  string prompt_text = 5;
+  bytes prompt_audio_ref = 6;
+  // 绑定 (session_id, round, candidate_set_digest) (D2)。
+  bytes challenge_nonce = 7;
+  int64 deadline_unix_ms = 8;
+  DeliveryChannel channel = 9;
+  // FROZEN 恒 false (D1)。
+  bool modal_blocking = 10;
+  // FROZEN 恒 false: 存在无需用户动作的因子时优先使用。
+  bool requires_user_action = 11;
+  // 知识因子轮次填充 (D6)。
+  KnowledgeFactor knowledge = 12;
+  DisambiguationState disambiguation = 13;
+  reserved 14 to 33;
+}
+
+message DialogAnswer {
+  string session_id = 1;
+  uint32 round = 2;
+  Factor factor = 3;
+  // 类型相关载荷，例如声纹的加密音频。明文不出节点。
+  bytes answer_ciphertext = 4;
+  bytes answer_nonce = 5;
+  bytes answer_aad = 6;
+  // 客户端旁证（屏幕状态、运动）。仅参考，服务端自行裁决。
+  map<string, string> client_evidence = 7;
+  reserved 8 to 27;
+}
+
+message DialogTurn {
+  DialogChallenge challenge = 1;
+  DialogAnswer answer = 2;
+  bool session_closed = 3;
+  reserved 4 to 23;
+}
+
+message DialogVerdictResult {
+  DialogVerdict verdict = 1;
+  // 仅 VERDICT_CONFIRMED 时出现。
+  string account_id = 2;
+  uint32 rounds_used = 3;
+  repeated Factor factors_used = 4;
+  // 审计用，无身份泄漏。
+  repeated float posterior = 5;
+  // true => 用户任务继续，仿佛什么都没发生。
+  bool non_disruptive = 6;
+  bytes verdict_signature = 7;
+  DisambiguationState final_state = 8;
+  reserved 9 to 28;
+}
+
+message GetDialogStateRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string session_id = 2;
+  reserved 3 to 22;
+}
+
+message GetDialogStateResponse {
+  dsf.framework.v1.Meta meta = 1;
+  DialogSessionState state = 2;
+  DisambiguationState disambiguation = 3;
+  reserved 4 to 23;
+}
+
+message AbortDialogRequest {
+  dsf.framework.v1.Meta meta = 1;
+  string session_id = 2;
+  // 客户端发起的静默中止 (D5)。
+  string reason = 3;
+  reserved 4 to 23;
+}
+
+message AbortDialogResponse {
+  dsf.framework.v1.Meta meta = 1;
+  DialogVerdictResult result = 2;
+  reserved 3 to 22;
+}
+
+service DialogService {
+  rpc StartDialog(StartDialogRequest) returns (DialogChallenge);
+  // 长驻、静默。产出下一轮挑战或最终裁决。
+  rpc ExchangeTurns(stream DialogAnswer) returns (stream DialogTurn);
+  rpc GetDialogState(GetDialogStateRequest) returns (GetDialogStateResponse);
+  // 不存在 "show dialog" RPC。其缺席即契约 (D1)。
+  rpc AbortDialog(AbortDialogRequest) returns (AbortDialogResponse);
+  // 缺席即契约: 无 ShowDialog / PromptUser / RequireModal / RequestForeground /
+  //   ShowNotification / SetTurnCount (max_rounds 冻结, 不可客户端改写)
+}

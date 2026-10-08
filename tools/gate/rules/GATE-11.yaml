@@ -1,0 +1,155 @@
+gate: GATE-11
+title: proto 契约兼容性、工具链版本、编译与 lint
+
+# 契约规则 R1..R8（tools/contract/rules/contract-rules.yaml 是它们的可执行镜像）。
+# 破坏性变更必须走 dsf.<domain>.v2 并行包（ADR-010 R3），不得在此放行。
+
+rules:
+  # --- 工具链版本冻结 (B1/B2) ---
+  - id: G11-001
+    check: toolchain_version
+    cmd: protoc --version
+    expect_prefix: libprotoc 36.2
+    severity: block
+  - id: G11-002
+    check: toolchain_version
+    cmd: buf --version
+    expect_prefix: 1.73.0
+    severity: block
+
+  # --- 编译与 lint ---
+  - id: G11-010
+    check: protoc_compile
+    severity: block
+  - id: G11-011
+    check: buf_lint
+    severity: block
+  - id: G11-012
+    check: lock_digest
+    path: buf.yaml
+    severity: block
+  - id: G11-013
+    check: lock_digest
+    path: tools/contract/buf.gen.yaml
+    severity: block
+  - id: G11-014
+    check: lock_digest
+    path: tools/contract/rules/contract-rules.yaml
+    severity: block
+
+  # --- 每个契约文件都被 freeze.lock 覆盖 ---
+  - id: G11-020
+    check: lock_covers_glob
+    glob: proto/*/v1/*.proto
+    severity: block
+
+  # --- R1/R2/R8：每个 message 必须有 reserved 尾段 ---
+  - id: G11-030
+    check: run_script
+    script: tools/contract/check-reserved.sh
+    timeout: 120
+    severity: block
+
+  # --- R4：服务端不信任客户端上报字段（Report/Submit 命名约束）---
+  - id: G11-040
+    check: regex_absent
+    files: [proto/**]
+    pattern: '^\s*rpc\s+(AssertPhase|AssertState|DeclareRegistered|ClaimIdentity|ForceLink)\s*\('
+    severity: block
+
+  # --- R7：缺席即契约清单必须在位 ---
+  - id: G11-050
+    check: lock_digest
+    path: tools/contract/rules/negative-contract.yaml
+    severity: block
+  - id: G11-051
+    check: run_script
+    script: tools/contract/check-negative-contract.sh
+    timeout: 120
+    severity: block
+
+  # --- canonicalization 确定性要求在位 ---
+  - id: G11-060
+    check: regex_present
+    files: [proto/framework/v1/framework.proto]
+    pattern: 'deterministic-v1'
+    severity: block
+  - id: G11-061
+    check: regex_present
+    files: [tools/contract/rules/contract-rules.yaml]
+    pattern: 'R5'
+    severity: block
+
+  # --- F-21 契约源位置（ADR-018 DECISION-001 裁决）---
+  - id: G11-070
+    check: regex_absent
+    # 只检查**机器消费的引用**（可执行脚本 + 构建配置），排除 *.md 与 *.yaml 规则/规格文件。
+    # 理由: ADR-018 与本规则文件都必须记录"曾考虑并否决该路径"这一历史事实；
+    #       散文/规格中提及被否方案不是违规；真正违规的是有人把可执行工具指向该路径。
+    # 范围刻意不含 tools/**/*.yaml，否则规则会命中自身定义。
+    files: [tools/**/*.sh, tools/**/*.py, buf.yaml, project.yaml, libs.versions.toml]
+    pattern: 'tools/contract/proto'
+    severity: block
+  - id: G11-071
+    check: constant_present
+    files: [buf.yaml]
+    literal: 'path: proto'
+    severity: block
+  - id: G11-072
+    check: regex_absent
+    files: [buf.yaml]
+    pattern: 'modules\s*:\s*\n(?:\s*-\s*(?!path: proto).*\n)+'
+    severity: block
+  - id: G11-073
+    check: lock_covers_glob
+    glob: framework/docs/adr/ADR-*.md
+    severity: block
+
+  # --- 报告文件化机制（PROJECT-001B 起生效的全局要求）---
+  - id: G11-080
+    check: constant_present
+    files: [reports/INDEX.md]
+    literal: 'reports/PROJECT-'
+    severity: block
+  - id: G11-081
+    check: regex_present
+    files: [reports/INDEX.md]
+    pattern: 'PROJECT-000\.md'
+    severity: block
+  - id: G11-082
+    check: regex_present
+    files: [reports/INDEX.md]
+    pattern: 'PROJECT-001\.md'
+    severity: block
+  - id: G11-083
+    check: regex_present
+    files: [reports/INDEX.md]
+    pattern: 'PROJECT-001B\.md'
+    severity: block
+  - id: G11-084
+    check: regex_present
+    files: [reports/INDEX.md]
+    pattern: '版本记录'
+    severity: block
+
+  # --- ADR-015/016/017 签署条件在位（PROJECT-001C G-02）---
+  - id: G11-090
+    check: regex_present
+    files: [framework/docs/adr/ADR-015-offline-l0-whitelist.md]
+    pattern: 'R15-C1.*降级到全局默认'
+    severity: block
+  - id: G11-091
+    check: proto_rpc_absent
+    files: [proto/storage/v1/storage.proto]
+    rpc: Fold
+    severity: block
+  - id: G11-092
+    check: regex_present
+    files: [framework/docs/adr/ADR-017-knowledge-factor-text-corpus.md]
+    pattern: 'R17-C1.*24 条/locale'
+    severity: block
+  - id: G11-093
+    check: regex_present
+    files: [framework/docs/adr/ADR-016-ledger-checkpoint-folding.md]
+    pattern: 'P0（本次签署即刻生效）'
+    severity: block
