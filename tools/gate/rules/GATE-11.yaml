@@ -153,3 +153,12 @@ rules:
     files: [framework/docs/adr/ADR-016-ledger-checkpoint-folding.md]
     pattern: 'P0（本次签署即刻生效）'
     severity: block
+
+  # --- 仓库卫生（R-34 / R-35：配置文件注释被静默吞掉规则，第 3 例）---
+  # 三次同类失效：PROJECT-001B 门禁 YAML 行尾注释；PROJECT-001F .gitignore 过宽；
+  # PROJECT-001F .gitignore 行尾注释使 `.build/` 规则完全未生效。
+  - id: G11-130
+    check: run_script
+    script: tools/gate/checks/repo-hygiene.sh
+    timeout: 120
+    severity: block

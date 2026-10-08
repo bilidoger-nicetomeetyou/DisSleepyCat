@@ -121,6 +121,9 @@ inject framework/text/dialog/zh-CN/knowledge-factors.yaml GATE-07 "答案空间�
 inject framework/text/dialog/zh-CN/knowledge-factors.yaml GATE-07 "模板数推过 24 上限 (R17-C1)" \
 "p='framework/text/dialog/zh-CN/knowledge-factors.yaml';s=open(p,encoding='utf-8').read();blk='  - template_id: t1_extra_x'+chr(10)+'    factor_class: T1'+chr(10)+'    proximity_risk: PROXIMITY_LOW'+chr(10)+'    leak_measured: false'+chr(10)+'    entropy_bits: 13'+chr(10)+'    answer_space: open_set'+chr(10)+'    template_version: 1'+chr(10)+'    text: extra'+chr(10);open(p,'w',encoding='utf-8').write(s+chr(10)+blk+blk+blk)"
 
+inject .gitignore GATE-11 "行尾注释使 ignore 规则静默失效 (R-35 第 3 例)" \
+"p='.gitignore';s=open(p,encoding='utf-8').read();open(p,'w',encoding='utf-8').write(s.replace('__pycache__/','__pycache__/   # 故意注入的行尾注释',1))"
+
 rm -f "$out"
 echo
 echo "自检结果: pass=$pass fail=$fail"

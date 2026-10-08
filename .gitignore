@@ -7,8 +7,10 @@
 
 # --- 构建产物 ---
 build/
-.build/          # 契约检查产物（contract-check.binpb）
-__pycache__/     # Python 字节码缓存
+.build/
+# 契约检查产物（contract-check.binpb）
+__pycache__/
+# Python 字节码缓存
 *.pyc
 *.pyo
 */build/
@@ -16,7 +18,8 @@ __pycache__/     # Python 字节码缓存
 */build.gradle
 *.class
 *.jar
-!tools/**/*.jar          # 契约工具若需随仓分发，单独放行（当前无）
+!tools/**/*.jar
+# 契约工具若需随仓分发，单独放行（当前无）
 .kotlin/
 out/
 amper-*
