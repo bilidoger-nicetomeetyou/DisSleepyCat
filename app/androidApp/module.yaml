@@ -2,6 +2,7 @@ product: android/app
 
 dependencies:
   - //app/shared
+  - //app/frontend-core
   - $libs.androidx.activity.compose
   - $compose.preview
   - $compose.uiTooling
@@ -11,3 +12,16 @@ settings:
   android:
     namespace: com.example.dissleepycat
     applicationId: com.example.dissleepycat
+    # DECISION-008（ARCH-009 + SEC-009）：minSdk = 29（Android 10）
+    #
+    # 选 29 而非 28/26 的理由见 DECISION-008 §2.1：
+    #   - ADR-008 前台服务类型：android:foregroundServiceType 属性自 API 29 引入。
+    #     低于 29 无法精确声明服务类型 -> 直接违反 ADR-010 §10.3 的沙箱约束前提。
+    #   - 精确类型权限 FOREGROUND_SERVICE_CAMERA / _MICROPHONE / _CONNECTED_DEVICE
+    #     自 API 34 强制要求；29 是能同时容纳"声明类型"与"分版本处理权限"的最低版本。
+    #   - StrongBox Keystore 自 API 28 引入（ADR-005 F-01）；29 已覆盖。
+    #   - 分区存储（scoped storage）自 API 29 强制 -> 封堵"帧落盘"的一条隐性通道。
+    #
+    # 与契约假设 >=9 的偏离见 DECISION-008 §3（契约不含 API level 字段）。
+    minSdk: 29
+    targetSdk: 34

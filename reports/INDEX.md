@@ -21,6 +21,10 @@
 | [PROJECT-004.md](PROJECT-004.md) | PROJECT-004 | NET | SKIPPED（硬件未就绪） | 2026-10-08 v2.0 | 资源清单：4 台 StrongBox 设备 + 对称 NAT + CGNAT；2 个独立 per-deployment secret 已生成（仓库外 0600） |
 | [PROJECT-005.md](PROJECT-005.md) | PROJECT-005 | QA | 完成 | 2026-10-08 v2.1 | CI 接线：workflow 已写入（4 阶段 fail-closed）、runner 镜像文档化（R-30/R-31）、6 项负向验证全中 |
 | [PROJECT-006.md](PROJECT-006.md) | PROJECT-006 | FE | 完成 | 2026-10-08 v2.0 | FE 采集：9 态采集状态机、逐帧质量门（保留 verdict 仅收尾一次）、权限一次性时序、F-09 无帧落盘结构性保证 |
+| [PROJECT-007.md](PROJECT-007.md) | PROJECT-007 | SERVER | **完成** | 2026-10-08 | **账户注册状态机：契约相变表逐条落地（14 边 / 无死状态）、非法相变拒绝并记审计、state_version 不因被拒相变产生空洞、8b 四层断言、与 013/015 一致** |
+| [PROJECT-001G.md](PROJECT-001G.md) | PROJECT-001G | ARCH | 完成 | 2026-10-08 | **三卡启动与最后待决项：minSdk 裁决（29）、007/010/014 全部交付、server 测试 130→185、声明不新增门禁规则（三项负向验证）、修正 001E 遗留缺陷** |
+| [PROJECT-010.md](PROJECT-010.md) | PROJECT-010 | SERVER | **完成** | 2026-10-08 | **模块加载：manifest 12 必需字段 + Ed25519/deterministic-v1、API 窗口拒绝不兼容化、module_id 永不复用、TOCTOU 加载期校验、classpath discovery 结构性地不存在** |
+| [PROJECT-014.md](PROJECT-014.md) | PROJECT-014 | SERVER | **完成** | 2026-10-08 | **节点能力：租约上下界（5/30 分钟）、伪造拒绝 4 类、NodeRole 描述性无权限、degraded 标记、反熵 P6** |
 | [PROJECT-008a.md](PROJECT-008a.md) | PROJECT-008-8a | SERVER | 完成 | 2026-10-08 | 账户派生 + 幂等 upsert + 见证仲裁：验收 5 条全过、8b 零内容四层断言、augment 不改 account_id |
 | [PROJECT-009.md](PROJECT-009.md) | PROJECT-009 | SEC/文案 | **完成** | 2026-10-08 | **知识因子文案库产出：zh-CN 23 条 / en 22 条、T1-only（R17-C2 不收未实测 T2）、熵下限 12、locale 仅 zh-CN+en、开放集答案空间；GATE-07 +4 规则** |
 | [PROJECT-011.md](PROJECT-011.md) | PROJECT-011 | SEC/策略 | **完成** | 2026-10-08 | **L0 断网离线白名单产出：8 条条目 W1-W3 全显式（R15-C3 机器可判定）、R15-C1 双向锁定、默认拒绝、采样上限锁契约值；GATE-10 +6 规则** |
@@ -50,17 +54,17 @@
 | 门禁 | 12 组 / **284 条断言** / 25 个包装器 / **12/12 PASS** |
 | 注入自检 | **24/24** 全部被捕获（13 → 24） |
 | 检查脚本专项负向验证 | **15/15**（L0 白名单 8 + 文案库 7） |
-| Kotlin 测试 | **168/168**（`server` 130 + `frontend-core` 38） |
+| Kotlin 测试 | **223/223**（`server` 185 + `frontend-core` 38） |
 | CI 入口 | **4 阶段** fail-closed（门禁 / 注入自检 / Python 预言机 / Kotlin × 2 模块） |
 | 状态棘轮 | 2 组：R-10 `MITIGATED` / R-07 `false`（**未被越权翻转**） |
 | R-10 | 35 断言（Python）+ **27 语义断言 / 9 拒绝用例**（Kotlin），差异为空 |
 | freeze.lock | **57 条目**（54 → 57：+L0 白名单 +2 文案库） |
 | ADR | **14 ACCEPTED**（001–010, 015–018）/ 1 DRAFT（ADR-014，🔒 法务） |
-| DECISION | **7 条**（001–007，本阶段新增 006/007） |
+| DECISION | **8 条**（001–008；本阶段新增 008 minSdk） |
 | CHANGELOG | **CR-001..CR-008** |
 | 冻结面 | F-01…F-21 |
 | 风险 | **33 条**（R-10/R-28 MITIGATED；R-29/R-30/R-31/R-32 OPEN；**R-33/R-34 新增**） |
-| 任务卡 | PROJECT-002..017（002 / 006 / 008-8a / 009 / 011 / 013 / 015 / 017 已完成） |
+| 任务卡 | PROJECT-002..017 —— **002/006/007/008a/009/010/011/013/014/015/017 已完成**；016 依赖真机 |
 | git | 1 commit / **224 文件** / 34777 行 / 泄漏命中 **0** |
 | 模块 | 6 个 |
 
@@ -101,6 +105,7 @@ Android 硬件 ──► 003 的 attestation / TEE 子项
 可访问 Google Maven 的 runner ──► R-31（Android 编译验证）
 GitHub 组织权限 ──► CI runner 注册 / 远端推送
 法务答复 ──► R-07 / 8b / ADR-014
+Android 硬件 ──► 016（e2e 全链路）
 ```
 
 ## 报告路径速查
@@ -114,17 +119,21 @@ reports/
 ├── PROJECT-001C.md           G-02 签署 / DECISION-005 / 状态棘轮 / 五张卡启动
 ├── PROJECT-001D.md           实现授权 / R-10 闭环 / 全卡执行 / 治理
 ├── PROJECT-001E.md           FE 解禁 + 8a 启动 + CI 接线 + 治理
-├── PROJECT-001F.md           ★ 本阶段总报告（D-01/D-02 裁决 + 前置产出 + git）
+├── PROJECT-001F.md           前置产出 + D-01/D-02 裁决 + git 首次提交
+├── PROJECT-001G.md           ★ 本阶段总报告（minSdk 裁决 + 三卡交付）
 ├── PROJECT-002.md            框架握手与会话层（拒绝优先 + 6 态相变表）
 ├── PROJECT-003.md            安全核心（防重放 / 身份 / 密封 / 写授权）
 ├── PROJECT-004.md            EasyTier 资源准备（SKIPPED + 2 secret 已生成）
 ├── PROJECT-005.md            CI 选型 + workflow + 4 阶段 fail-closed 入口
 ├── PROJECT-006.md            FE 采集（9 态机 + 质量门 + 权限时序 + 无落盘）
+├── PROJECT-007.md            ★ 账户注册状态机（契约相变表 + 8b 四层断言）
 ├── PROJECT-008a.md           账户派生 + 幂等 upsert + 见证仲裁（无 8b）
 ├── PROJECT-009.md            ★ 知识因子文案库（T1-only + R17-C1..C4 机械化）
 ├── PROJECT-011.md            ★ L0 断网离线白名单（W1-W3 + R15-C1/C3 机械化）
+├── PROJECT-010.md            ★ 模块加载（签名 + 永不复用 + 无类路径发现）
 ├── PROJECT-012.md            R-10 跨语言闭环（27/27 + 9/9，差异为空）
-├── PROJECT-013.md            ★ 后台识别预算 + L0/L1/L2 分级判定
+├── PROJECT-013.md            后台识别预算 + L0/L1/L2 分级判定
+├── PROJECT-014.md            ★ 节点能力（租约 + 描述性角色 + 降级标记）
 ├── PROJECT-015.md            ★ 端到端干跑（5 段管道 + trace 贯通）
 ├── PROJECT-017.md            Android 应用壳（S1–S5 完成）
 ├── PROJECT-GIT-001.md        ★ git init + 首次提交（R-34 缺陷与修复）
