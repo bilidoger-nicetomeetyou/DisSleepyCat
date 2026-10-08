@@ -7,6 +7,10 @@
 
 # --- 构建产物 ---
 build/
+.build/          # 契约检查产物（contract-check.binpb）
+__pycache__/     # Python 字节码缓存
+*.pyc
+*.pyo
 */build/
 .gradle/
 */build.gradle
