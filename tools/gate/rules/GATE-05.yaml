@@ -112,3 +112,21 @@ rules:
     files: [proto/framework/v1/framework.proto]
     literal: 'bool no_plaintext_frame_persistence = 4;'
     severity: block
+
+  # --- 备份 / 数据迁移（DECISION-006 §6 机械化）---
+  #
+  # 保证是「三个通道**全部**排除」——集合完整性断言。
+  # 正则能断言 `android:allowBackup="false"` 在，但断不出
+  # data_extraction_rules.xml 里是否**少了某一条** `<exclude domain=...>`。
+  # 「少写一条 exclude」= 该 domain 整体可备份，而 XML / 规则文件 / 门禁
+  # 都不会报错——**静默敞口**。
+  #
+  # 因此本族用 1 条 run_script 规则（解析式检查）而非拆成 5 条正则：
+  # 拆分会稀释规则可信度（PROJECT-001H 约束 23）。
+  # 反「脚本被掏空」由逐规则注入矩阵承担：
+  # 对本脚本内容的注入会直接翻转 G05-060。
+  - id: G05-060
+    check: run_script
+    script: tools/gate/checks/backup-rules.sh
+    timeout: 120
+    severity: block

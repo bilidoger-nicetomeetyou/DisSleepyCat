@@ -532,3 +532,128 @@ W3 是 R-34 的机械守卫：若某天有人再次写了过宽的 ignore 规则
 | SEC | SEC-008 | **APPROVE** | W3 把「门禁脚本可能不在仓库里」这一盲区转为可检测；W4 补充 GATE-04 的第二道防线 |
 
 **计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+---
+
+## CR-010 — 逐规则注入矩阵 + 门禁引擎加固 + DECISION-006 §6 落地
+
+| 项 | 值 |
+|---|---|
+| 类型 | 门禁规则新增 + 门禁规则修正 + 契约字段拼写修正 + 执行器加固 |
+| 新增门禁规则 | GATE-05 **G05-060**（1 条）、GATE-11 **G11-140**（1 条） |
+| 修正门禁规则 | GATE-07 **17 条**（`files` 路径）、GATE-03 **G03-016**、GATE-11 **G11-072** |
+| 修正契约 | `proto/onboarding/v1/onboarding.proto` 1 个字段名拼写 |
+| 机械化 | `tools/gate/checks/backup-rules.sh`、`tools/gate/checks/gate-engine-integrity.sh` |
+| 新增工具 | `tools/gate/injection-matrix.py`（逐规则注入矩阵，287 条） |
+| 门禁断言 | 285 → **287** |
+| 策略级注入 | 25 → **37**（+12，见下） |
+| 逐规则矩阵 | 0 → **287/287 被捕获** |
+| 状态 | **ACCEPTED**（ARCH-009 + SEC-009，2026-10-08） |
+
+### 背景：R-21 第 6 类「静默通过」一次性暴露 17 条假门禁
+
+PROJECT-001H 把「逐规则注入矩阵」铺开后，第一件事不是发现新问题，
+而是发现**已有 17 条规则从 PROJECT-001 起就从未真正执行过**：
+
+| 规则 | 声明的 `files` | 实际路径 |
+|---|---|---|
+| G07-003/004/050/052 | `proto/dialog.proto` | `proto/dialog/v1/dialog.proto` |
+| G07-005/063/064/065/066 | `proto/onboarding.proto` | `proto/onboarding/v1/onboarding.proto` |
+| G07-006 | `proto/auto_register.proto` | `proto/auto_register/v1/auto_register.proto` |
+| G07-007/043 | `proto/identification.proto` | `proto/identification/v1/identification.proto` |
+| G07-008 | `proto/passive.proto` | `proto/passive/v1/passive.proto` |
+| G07-020/021/022 | `proto/account_state.proto` | `proto/account_state/v1/account_state.proto` |
+| G07-070 | `proto/storage.proto` | `proto/storage/v1/storage.proto` |
+
+**根因不在规则写错，而在执行器对「作用范围为空」不判失败**：
+`expand()` 对不存在的路径返回 `[]`，`proto_field_present` 遍历空列表
+后 `missing` 仍为空，于是判 **PASS**。
+
+这类失效的特征与 R-34 / R-35 同族：**看起来在管一件事，实际什么都没管，
+而且没有任何机制会告诉你**。
+
+### 修好之后，立刻抓出一个真实契约缺陷
+
+路径修正后 16 条立即通过，第 17 条 **G07-064 真实报错**：
+
+```
+缺少字段 claims_revocable in ConsentRecord
+```
+
+实读契约 `onboarding.proto:118` 发现字段名是 `claims_revokable`（k），
+而门禁规则、`R-07-legal-review-checklist.md:24`、`LEGAL-R07.md:91`
+三处都写 `claims_revocable`（c）——**契约单方面拼错**。
+
+契约内拼写分布：`revocable` 1 处 / `revokable` 1 处，
+而 `includes_irrevocability_notice` 用的是 `revocability`。
+
+因此判定为**契约拼写错误**，按 CR-010 更正为 `claims_revocable`。
+
+> **这一条是本次最有价值的产出**：一个从未执行过的门禁，
+> 在被修好的当天就抓出了一个真实的契约缺陷。
+> 反过来看，如果矩阵没有铺开，这个错会一直留到有人实现 `ConsentRecord` 写入时才暴露。
+
+### 执行器加固（6 处 fail-closed 守卫）
+
+`tools/gate/runner.py` 新增/修正：
+
+| # | 守卫 | 修之前的行为 |
+|---|---|---|
+| E1 | `load_rules` 零条目判失败 | pass=0 fail=0 却退出 0（假门禁） |
+| E2 | `load_rules` 重复 id 判失败 | 后者静默覆盖前者 |
+| E3 | `files` glob 零匹配判失败 | absence 类规则在空集合上恒 PASS |
+| E4 | `message`/`enum` 作用域不存在判失败 | `continue` 后恒 PASS |
+| E5 | `regex_absent` 改**整段文本**扫描 | 逐行扫描使任何含 `\n` 的模式恒不命中 |
+| E6 | 新增 `--rule ID` 精确过滤 | 逐规则矩阵无法定位到单条规则的翻转 |
+
+E5 单独修出一条**被掩盖的误报**：`G11-072`（buf.yaml 模块白名单）
+的模式含真实换行符，逐行扫描下永不命中。改成整段扫描后立刻暴露
+**两个既有缺陷**（见下）。
+
+### 两条被掩盖的规则缺陷
+
+| 规则 | 缺陷 | 后果 |
+|---|---|---|
+| **G11-072** | ①`-` 后的 `\s*` 回溯到空时，否定前瞻落在 `-` 与 `path` 之间的空格处，`path: proto` 判为「不存在」→ **合法配置被误判为违规**；②`+` 只覆盖紧随其后的连续条目 → **第二条起的非法条目漏检** | 修好 E5 后立即同时暴露 |
+| **G03-016** | 模式 `exit_node\s*[:=]\s*(true|...)` 的 `\s*` 跨行 → 把 `exit_node:\n  enabled: false` 误判为「启用了 exit node」 | 修好 E5 后立即暴露 |
+
+两处修正（`[ \t]*` 限定同行、去掉前瞻前的 `\s*` 并允许前置合规项）
+均由正样本 + 反样本双向验证。
+
+### DECISION-006 §6 落地（G05-060）
+
+`allowBackup=false` / `dataExtractionRules` / `fullBackupContent` 三项声明
+在此之前**只有 ADR 文本与 XML 内容，没有任何机械守卫**。
+
+关键点：这一族的保证是「**三个通道全部排除**」——**集合完整性**断言。
+正则能断言 `android:allowBackup="false"` 在，却断不出
+`data_extraction_rules.xml` 是否**少了某一条** `<exclude domain=...>`；
+少一条 = 该 domain 整体可备份，而 XML / 规则文件 / 门禁都不会报错。
+
+因此用 1 条 `run_script` 规则 + 解析式检查脚本，而非拆成 5 条正则
+（PROJECT-001H 约束 23：禁止为「看起来更严」而新增规则）。
+反「脚本被掏空」由逐规则注入矩阵承担：对脚本内容的注入会直接翻转 G05-060。
+
+### 逐规则注入矩阵（287/287）
+
+新增 `tools/gate/injection-matrix.py`。对 287 条规则**各 1 个**镜像注入：
+
+| 层 | 来源 | 验证什么 | 数量 |
+|---|---|---|---|
+| 策略级 | `self-test.sh` 人写 | 规则背后的**意图**能不能被违反 | 37 |
+| 机械级 | 本工具自动反推 | 规则的**执行链路**通不通 / 会不会恒 PASS | 287 |
+
+镜像注入由规则自身参数反推，因此**不能**证明规则表达了正确意图——
+那由策略级 37 项负责。它证明的是另外三件同样致命的事：
+`check` 真被接线、`files` glob 真匹配到文件、该规则**会**因内容变化而变化。
+
+每条用例都强制比对变异前后 sha256：未生效即判失败而不是「通过」。
+
+### 签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-009 | **APPROVE** | 17 条假门禁是 R-21 至今最大单次发现；修好当天即抓出真实契约缺陷 |
+| SEC | SEC-009 | **APPROVE** | E5 暴露的两条规则缺陷均为**误报方向**（把合法配置判为违规 / 把禁用项判为启用），修正后正反样本双向验证 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。

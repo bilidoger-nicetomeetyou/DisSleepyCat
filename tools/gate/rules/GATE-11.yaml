@@ -95,10 +95,16 @@ rules:
     files: [buf.yaml]
     literal: 'path: proto'
     severity: block
+  # buf.yaml 的 modules 只允许 `- path: proto`（单一契约根）。
+  # 原模式 `\s*-\s*(?!path: proto)` 有两处失效：
+  #   1) `-` 后的 `\s*` 回溯到空时，否定前瞻落在 `-` 与 `path` 之间的空格处，
+  #      `path: proto` 判为「不存在」-> 合法配置被误判为违规；
+  #   2) `+` 只覆盖紧随其后的连续条目 -> 第二条起的非法条目漏检。
+  # 这两处都被「逐行扫描恒不命中」掩盖（PROJECT-001H R-21 第 7 类）。
   - id: G11-072
     check: regex_absent
     files: [buf.yaml]
-    pattern: 'modules\s*:\s*\n(?:\s*-\s*(?!path: proto).*\n)+'
+    pattern: 'modules\s*:\s*\n(?:\s*-[^\n]*\n)*?\s*-(?![ \t]*path: proto)[^\n]*\n'
     severity: block
   - id: G11-073
     check: lock_covers_glob
@@ -161,4 +167,15 @@ rules:
     check: run_script
     script: tools/gate/checks/repo-hygiene.sh
     timeout: 120
+    severity: block
+
+  # --- 门禁执行引擎自身完整性（R-21 第 6 类「静默通过」）---
+  # GATE-07 曾有 17 条规则指向 `proto/dialog.proto` 这类不存在的路径，
+  # 自 PROJECT-001 起一直静默 PASS。根因不是规则写错，而是执行器
+  # 对「作用范围为空」不判失败。本规则把 5 类静默路径做成常设守卫，
+  # 并用「构造反例实跑」证明守卫真的会触发（而非只做静态扫描）。
+  - id: G11-140
+    check: run_script
+    script: tools/gate/checks/gate-engine-integrity.sh
+    timeout: 300
     severity: block

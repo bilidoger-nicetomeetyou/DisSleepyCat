@@ -504,4 +504,115 @@ class CapturePolicyTest {
             c.submit(ByteArray(0), FrameDisposition.TRANSMIT)
         }
     }
+
+    // ===== PROJECT-001H D：preflightFor(sdkInt) 版本分支 =====
+
+    /**
+     * 与旧 `preflightApi34` 逐位等价（这是 D1 的硬要求）。
+     *
+     * 旧实现在 androidApp 侧是 `if (Build.VERSION.SDK_INT < 34) emptyList()
+     * else missingRuntimePermissions(requiredFor(state), granted)`。
+     * 因为 androidApp 无法在本仓编译（R-31），这里以**等价表达式**为参照物锁定行为。
+     */
+    @Test
+    fun testPreflightForBehavesIdenticallyToApi34Gate() {
+        val granted = setOf("android.permission.FOREGROUND_SERVICE_CAMERA")
+        for (sdk in 26..38) {
+            for (st in HostSessionState.entries) {
+                val expected: List<String> =
+                    if (sdk < 34) emptyList()
+                    else HostServiceKind.missingRuntimePermissions(
+                        HostServiceKind.requiredFor(st), granted,
+                    )
+                assertEquals(
+                    expected,
+                    HostServiceKind.preflightFor(sdk, st, granted),
+                    "sdk=$sdk state=$st 与旧 preflightApi34 行为不一致",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun testPreflightForBelowGateIsAlwaysEmpty() {
+        // DECISION-008 minSdk=29；29..33 均不触发 API 34 前置检查
+        for (sdk in 29..33) {
+            assertTrue(
+                HostServiceKind.preflightFor(sdk, HostSessionState.ACTIVE, emptySet()).isEmpty(),
+                "sdk=$sdk 不应要求运行时权限",
+            )
+        }
+    }
+
+    @Test
+    fun testPreflightForAtGateReportsMissing() {
+        val missing = HostServiceKind.preflightFor(34, HostSessionState.ACTIVE, emptySet())
+        assertEquals(
+            setOf(
+                "android.permission.FOREGROUND_SERVICE_CAMERA",
+                "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            ),
+            missing.toSet(),
+            "API 34 且未授予任何权限时，应报出相机与麦克风两项",
+        )
+        // 全授予 -> 无缺失
+        assertTrue(
+            HostServiceKind.preflightFor(
+                34, HostSessionState.ACTIVE,
+                setOf(
+                    "android.permission.FOREGROUND_SERVICE_CAMERA",
+                    "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+                ),
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun testPreflightForAboveGateBehavesLikeGate() {
+        // 34 以上的门槛未建模 -> 行为必须**沿用 34**，不得静默放行
+        val granted = setOf("android.permission.FOREGROUND_SERVICE_CAMERA")
+        for (sdk in 34..40) {
+            assertEquals(
+                HostServiceKind.preflightFor(34, HostSessionState.ACTIVE, granted),
+                HostServiceKind.preflightFor(sdk, HostSessionState.ACTIVE, granted),
+                "sdk=$sdk 尚未建模新门槛时，行为不得与 API 34 不同（静默放行 = 崩溃）",
+            )
+        }
+    }
+
+    @Test
+    fun testPreflightForRespectsRequiredFor() {
+        // 不需要前台服务的状态 -> 无需任何权限
+        for (st in listOf(HostSessionState.UNKNOWN, HostSessionState.CLOSED)) {
+            assertTrue(
+                HostServiceKind.preflightFor(34, st, emptySet()).isEmpty(),
+                "$st 不需要前台服务，不应有权限要求",
+            )
+        }
+    }
+
+    /** 版本门槛表当前只建模了 API 34；新增 Android 版本限制时必须在此扩展。 */
+    @Test
+    fun testKnownGatesIsExactlyApi34() {
+        assertEquals(listOf(34), HostServiceKind.knownGates)
+        assertEquals(
+            35, HostServiceKind.NEXT_UNMODELED_GATE_HINT,
+            "下一个待观察版本固定为 API 35；建模新门槛后本断言会提醒同步更新",
+        )
+    }
+
+    /** 交叉断言：与旧入口不得分叉（分叉 = 两个 oracle = 必然漂移）。 */
+    @Test
+    fun testPreflightForAgreesWithMissingRuntimePermissions() {
+        val granted = setOf("android.permission.FOREGROUND_SERVICE_MICROPHONE")
+        for (st in HostSessionState.entries) {
+            assertEquals(
+                HostServiceKind.missingRuntimePermissions(
+                    HostServiceKind.requiredFor(st), granted,
+                ),
+                HostServiceKind.preflightFor(34, st, granted),
+                "preflightFor 与 missingRuntimePermissions 必须在 API 34 上一致",
+            )
+        }
+    }
 }

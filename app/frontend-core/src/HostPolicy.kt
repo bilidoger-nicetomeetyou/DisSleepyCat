@@ -246,6 +246,81 @@ enum class HostServiceKind(val serviceType: String, val permissions: List<String
         const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
 
         /**
+         * 起���要求 `startForeground` 前置运行时权限的 API level。
+         *
+         * API 34（Android 14）起，`FOREGROUND_SERVICE_CAMERA` /
+         * `FOREGROUND_SERVICE_MICROPHONE` / `FOREGROUND_SERVICE_CONNECTED_DEVICE`
+         * 必须在启动前已获得，否则抛 `SecurityException`。
+         */
+        const val API_RUNTIME_PERMISSION_GATE = 34
+
+        /**
+         * 每个 API level 一条检查，全部返回「缺失的运行时权限」。
+         *
+         * 类型是 `(sdkInt, kinds, granted) -> List<String>`：
+         * - 入参含 `sdkInt` -> 不可能写出「忘了看版本」的分支
+         * - 入参含 `kinds`   -> 不可能忘掉「当前会话需要哪些服务种类」
+         *
+         * **新增版本只需新增一个分支并把 floor 挂进去**，
+         * 不会改动既有分支——这是本函数存在的全部理由。
+         */
+        private val VERSION_GATES: Map<Int, (List<HostServiceKind>, Set<String>) -> List<String>> = mapOf(
+            // API 34+：三类精确权限必须在运行时已获得。
+            API_RUNTIME_PERMISSION_GATE to { kinds, granted ->
+                kinds.flatMap { it.runtimePermissionsOnApi34 }
+                    .distinct()
+                    .filterNot { granted.contains(it) }
+            },
+        )
+
+        /**
+         * 版本无关的前台服务前置检查（PROJECT-001H D，泛化自 `preflightApi34`）。
+         *
+         * 与旧 [preflightApi34] 的行为**逐位一致**：
+         * - `sdkInt < 34` -> `emptyList()`（旧版同样直接返回空）
+         * - `sdkInt >= 34` -> 缺失的运行时权限列表
+         *
+         * ## 为什么把版本参数显式化
+         *
+         * Android 每年都会给后台启动加新限制（见风险 R-36）。
+         * 若继续用 `if (Build.VERSION.SDK_INT >= 34)` 这种**内联**判断，
+         * 每加一个版本就要改多处调用点，而漏改一处不会编译失败、
+         * 不会测试失败，只会在真机上崩溃。
+         *
+         * 显式化后：新增版本 = 在 [VERSION_GATES] 增加一个分支；
+         * 调用点不变；漏加版本可通过 [knownGates] 与 [nextGateFloor]
+         * 被机械发现。
+         *
+         * @param sdkInt 目标设备的 API level（由调用方从 `Build.VERSION.SDK_INT` 传入）
+         * @return 缺失的运行时权限。**非空即不得调用 `startForeground`。**
+         */
+        fun preflightFor(
+            sdkInt: Int,
+            state: HostSessionState,
+            granted: Set<String>,
+        ): List<String> {
+            val kinds = requiredFor(state)
+            // floor 匹配「不超过 sdkInt 的最高门槛」，因此新分支插在中间也能生效
+            val floor = VERSION_GATES.keys.filter { it <= sdkInt }.maxOrNull() ?: return emptyList()
+            val check = VERSION_GATES[floor] ?: return emptyList()
+            return check(kinds, granted)
+        }
+
+        /** 已被显式建模的门槛版本（升序）。用于审计「已知限制是否都写进来了」。 */
+        val knownGates: List<Int> get() = VERSION_GATES.keys.sorted()
+
+        /**
+         * 下一个**尚未建模**的版本门槛。
+         *
+         * 恒为 `knownGates.last() + 1` 只是形式上的；真正的用途是让
+         * 「Android 又加了一条限制」这件事在代码里**有地方写**，
+         * 而不是等到线上崩溃才发现没人记得加。
+         *
+         * @return 未建模的最低版本；当前为 `35`（Android 15）起**待观察**。
+         */
+        const val NEXT_UNMODELED_GATE_HINT = 35
+
+        /**
          * 当前会话需要的全部服务种类。
          *
          * 依赖 [HostSessionState] 决定：仅在需要前台服务时返回非空。

@@ -115,7 +115,7 @@ message ConsentRecord {
   // MUST be true: 文档包含不可撤销性声明 (O6)。门禁 GATE-07 断言。
   bool includes_irrevocability_notice = 8;
   // MUST be false: 未声称可退出 (O6)。
-  bool claims_revokable = 9;
+  bool claims_revocable = 9;
   // 展示该文档的节点 (审计)。不参与任何身份派生 (ADR-006 F-07)。
   string shown_by_node_id = 10;
   dsf.framework.v1.CryptoProof signature = 11;

@@ -18,42 +18,42 @@ rules:
     severity: block
   - id: G07-003
     check: proto_field_present
-    files: [proto/dialog.proto]
+    files: [proto/dialog/v1/dialog.proto]
     message: DialogChallenge
     field: modal_blocking
     type: bool
     severity: block
   - id: G07-004
     check: proto_field_present
-    files: [proto/dialog.proto]
+    files: [proto/dialog/v1/dialog.proto]
     message: DialogChallenge
     field: requires_user_action
     type: bool
     severity: block
   - id: G07-005
     check: proto_field_present
-    files: [proto/onboarding.proto]
+    files: [proto/onboarding/v1/onboarding.proto]
     message: OnboardingNotice
     field: modal_allowed
     type: bool
     severity: block
   - id: G07-006
     check: proto_field_present
-    files: [proto/auto_register.proto]
+    files: [proto/auto_register/v1/auto_register.proto]
     message: GetAugmentPlanResponse
     field: modal_required
     type: bool
     severity: block
   - id: G07-007
     check: proto_field_present
-    files: [proto/identification.proto]
+    files: [proto/identification/v1/identification.proto]
     message: DialogTrigger
     field: requires_modal_ack
     type: bool
     severity: block
   - id: G07-008
     check: proto_field_present
-    files: [proto/passive.proto]
+    files: [proto/passive/v1/passive.proto]
     message: PassiveTrigger
     field: requires_modal_ack
     type: bool
@@ -82,19 +82,19 @@ rules:
   # --- 提示表面白名单 (F-16) ---
   - id: G07-020
     check: proto_enum_present
-    files: [proto/account_state.proto]
+    files: [proto/account_state/v1/account_state.proto]
     enum: HintSurface
     value: HINT_SURFACE_CHIP
     severity: block
   - id: G07-021
     check: proto_enum_present
-    files: [proto/account_state.proto]
+    files: [proto/account_state/v1/account_state.proto]
     enum: HintSurface
     value: HINT_SURFACE_BANNER
     severity: block
   - id: G07-022
     check: proto_enum_present
-    files: [proto/account_state.proto]
+    files: [proto/account_state/v1/account_state.proto]
     enum: HintSurface
     value: HINT_SURFACE_INLINE_STATUS
     severity: block
@@ -157,7 +157,7 @@ rules:
     severity: block
   - id: G07-043
     check: proto_field_present
-    files: [proto/identification.proto]
+    files: [proto/identification/v1/identification.proto]
     message: ScorePolicy
     field: k_anonymity_floor
     type: uint32
@@ -172,7 +172,7 @@ rules:
   # --- 对话有界 + 知识因子熵下限 ---
   - id: G07-050
     check: proto_field_present
-    files: [proto/dialog.proto]
+    files: [proto/dialog/v1/dialog.proto]
     message: DialogChallenge
     field: max_rounds
     type: uint32
@@ -184,7 +184,7 @@ rules:
     severity: block
   - id: G07-052
     check: proto_field_present
-    files: [proto/dialog.proto]
+    files: [proto/dialog/v1/dialog.proto]
     message: KnowledgeFactor
     field: entropy_floor_bits
     type: uint32
@@ -208,28 +208,28 @@ rules:
     severity: block
   - id: G07-063
     check: proto_field_present
-    files: [proto/onboarding.proto]
+    files: [proto/onboarding/v1/onboarding.proto]
     message: ConsentRecord
     field: includes_irrevocability_notice
     type: bool
     severity: block
   - id: G07-064
     check: proto_field_present
-    files: [proto/onboarding.proto]
+    files: [proto/onboarding/v1/onboarding.proto]
     message: ConsentRecord
     field: claims_revocable
     type: bool
     severity: block
   - id: G07-065
     check: proto_field_present
-    files: [proto/onboarding.proto]
+    files: [proto/onboarding/v1/onboarding.proto]
     message: OnboardingNotice
     field: revocable_claim_allowed
     type: bool
     severity: block
   - id: G07-066
     check: proto_field_present
-    files: [proto/onboarding.proto]
+    files: [proto/onboarding/v1/onboarding.proto]
     message: MarkOnboardingCompleteResponse
     field: passive_mode_engaged
     type: bool
@@ -238,7 +238,7 @@ rules:
   # --- 无静默写账户 ---
   - id: G07-070
     check: proto_field_present
-    files: [proto/storage.proto]
+    files: [proto/storage/v1/storage.proto]
     message: WriteAuthorization
     field: authorization_token
     type: bytes

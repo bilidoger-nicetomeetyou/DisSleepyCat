@@ -94,5 +94,5 @@ rules:
   - id: G03-016
     check: regex_absent
     files: [network/easytier/**, proto/**]
-    pattern: 'exit_node\s*[:=]\s*(true|True|yes|enabled)'
+    pattern: 'exit_node\s*[:=][ \t]*(true|True|yes|enabled)'
     severity: block

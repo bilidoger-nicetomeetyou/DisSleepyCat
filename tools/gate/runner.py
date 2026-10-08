@@ -124,18 +124,37 @@ def tool_version(cmd: list[str]) -> str:
 # --- 检查实现 -------------------------------------------------------------
 # 每个函数签名: fn(rule: dict, res: Result) -> None
 
+def _line_of(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
 def chk_regex_absent(rule: dict, res: Result) -> None:
+    r"""按**整段文本**扫描（不再逐行）。
+
+    ## 为什么不再逐行（R-21 第 7 类静默路径）
+
+    旧实现逐行 `pat.search(line)`。若模式里含真实换行符 `\n`，
+    单行内永远不可能出现它 —— 于是该规则**永久 PASS**。
+    GATE-11 G11-072（buf.yaml 模块白名单）就是这样一条假门禁：
+    模式 `modules\s*:\s*\n(?:...)+` 逐行扫描恒不命中。
+
+    改为整段扫描后语义严格增强：`^`/`$` 在 MULTILINE 下仍按行锚定，
+    `.` 仍不跨行，唯一变化是**跨行匹配现在会被看见**。
+    """
     pat = re.compile(rule["pattern"], re.MULTILINE)
     hits = []
     for f in expand(rule.get("files", [])):
-        for i, line in enumerate(strip_comments(read(f)).splitlines(), 1):
-            if pat.search(line):
-                hits.append(f"{f.relative_to(ROOT)}:{i}")
+        text = strip_comments(read(f))
+        for m in pat.finditer(text):
+            hits.append(f"{f.relative_to(ROOT)}:{_line_of(text, m.start())}")
     if rule.get("also_scan_comments", False):
         for f in expand(rule.get("files", [])):
-            for i, line in enumerate(read(f).splitlines(), 1):
-                if line.strip().startswith("//") and pat.search(line):
-                    hits.append(f"{f.relative_to(ROOT)}:{i}(comment)")
+            text = read(f)
+            for m in pat.finditer(text):
+                ln = _line_of(text, m.start())
+                line = text.splitlines()[ln - 1]
+                if line.strip().startswith("//"):
+                    hits.append(f"{f.relative_to(ROOT)}:{ln}(comment)")
     res.add(rule["id"], "FAIL" if hits else "PASS",
             f"命中 {len(hits)}: {', '.join(hits[:5])}" if hits else "")
 
@@ -180,26 +199,46 @@ def chk_message_present(rule: dict, res: Result) -> None:
             f"缺少 message {rule['message']}" if missing else "")
 
 
+def _brace_scope(src: str, kind: str, name: str) -> str | None:
+    """提取 `kind name { ... }` 的内部正文；作用域不存在时返回 None。"""
+    m = re.search(rf"^\s*{kind}\s+{re.escape(name)}\s*\{{", src, re.MULTILINE)
+    if not m:
+        return None
+    depth, i = 1, m.end()
+    start = i
+    while i < len(src) and depth > 0:
+        depth += (src[i] == "{") - (src[i] == "}")
+        i += 1
+    return src[start:i]
+
+
 def chk_field_absent(rule: dict, res: Result) -> None:
-    """在某 message 内不得出现指定字段名。"""
+    """在某 message 内不得出现指定字段名。
+
+    ## R-21 fail-closed：作用域不存在时判 FAIL（不 `continue` 静默通过）
+
+    旧实现对「message 名写错 / 被重命名」的情形 `continue`，
+    于是规则**永远 PASS** —— 看起来在管一件事，实际什么都没管。
+    契约演进时（message 改名）这正是最容易发生的情形。
+    """
     field = rule["field"]
     msg = rule.get("message")
     hits = []
+    no_scope = []
     for f in expand(rule["files"]):
         src = strip_comments(read(f))
         scope = src
         if msg:
-            m = re.search(rf"^\s*message\s+{re.escape(msg)}\s*\{{", src, re.MULTILINE)
-            if not m:
+            scope = _brace_scope(src, "message", msg)
+            if scope is None:
+                no_scope.append(f"{f.relative_to(ROOT)}")
                 continue
-            depth, i = 1, m.end()
-            start = i
-            while i < len(src) and depth > 0:
-                depth += (src[i] == "{") - (src[i] == "}")
-                i += 1
-            scope = src[start:i]
         if re.search(rf"^\s*(repeated\s+|optional\s+)?[\w.]+\s+{re.escape(field)}\s*=", scope, re.MULTILINE):
             hits.append(f"{f.relative_to(ROOT)}" + (f":{msg}" if msg else ""))
+    if no_scope:
+        res.add(rule["id"], "FAIL",
+                f"作用域 message {msg} 不存在于 {no_scope}（规则作用范围为空 -> 静默通过）")
+        return
     res.add(rule["id"], "FAIL" if hits else "PASS",
             f"字段存在: {hits}" if hits else "")
 
@@ -213,23 +252,23 @@ def chk_proto_field_present(rule: dict, res: Result) -> None:
     msg = rule.get("message")
     typ = rule.get("type")
     missing = []
+    no_scope = []
     for f in expand(rule["files"]):
         src = strip_comments(read(f))
         scope = src
         if msg:
-            m = re.search(rf"^\s*message\s+{re.escape(msg)}\s*\{{", src, re.MULTILINE)
-            if not m:
+            scope = _brace_scope(src, "message", msg)
+            if scope is None:
+                no_scope.append(f"{f.relative_to(ROOT)}")
                 continue
-            depth, i = 1, m.end()
-            start = i
-            while i < len(src) and depth > 0:
-                depth += (src[i] == "{") - (src[i] == "}")
-                i += 1
-            scope = src[start:i]
         typre = rf"{re.escape(typ)}\s+" if typ else r"[\w.]+\s+"
         if not re.search(rf"^\s*(?:repeated\s+|optional\s+)?{typre}{re.escape(field)}\s*=\s*\d+\s*;",
                          scope, re.MULTILINE):
             missing.append(f"{f.relative_to(ROOT)}" + (f":{msg}" if msg else ""))
+    if no_scope:
+        res.add(rule["id"], "FAIL",
+                f"作用域 message {msg} 不存在于 {no_scope}（规则作用范围为空 -> 静默通过）")
+        return
     res.add(rule["id"], "FAIL" if missing else "PASS",
             f"缺少字段 {field}" + (f" in {msg}" if msg else "") + f" 于 {missing}" if missing else "")
 
@@ -239,19 +278,19 @@ def chk_proto_enum_present(rule: dict, res: Result) -> None:
     enum = rule["enum"]
     val = rule["value"]
     missing = []
+    no_scope = []
     for f in expand(rule["files"]):
         src = strip_comments(read(f))
-        m = re.search(rf"^\s*enum\s+{re.escape(enum)}\s*\{{", src, re.MULTILINE)
-        if not m:
+        scope = _brace_scope(src, "enum", enum)
+        if scope is None:
+            no_scope.append(f"{f.relative_to(ROOT)}")
             continue
-        depth, i = 1, m.end()
-        start = i
-        while i < len(src) and depth > 0:
-            depth += (src[i] == "{") - (src[i] == "}")
-            i += 1
-        scope = src[start:i]
         if not re.search(rf"^\s*{re.escape(val)}\s*=\s*\d+\s*;", scope, re.MULTILINE):
             missing.append(f"{f.relative_to(ROOT)}:{enum}")
+    if no_scope:
+        res.add(rule["id"], "FAIL",
+                f"作用域 enum {enum} 不存在于 {no_scope}（规则作用范围为空 -> 静默通过）")
+        return
     res.add(rule["id"], "FAIL" if missing else "PASS",
             f"缺少枚举值 {val} 于 {missing}" if missing else "")
 
@@ -502,28 +541,64 @@ def load_rules(path: pathlib.Path) -> tuple[dict, list[dict]]:
             cur[key] = int(val)
         else:
             cur[key] = val.strip("'\"")
+    # R-21 fail-closed：一个零条目的门禁会以 pass=0 fail=0「全绿」退出，
+    # 看起来在管事，实际什么都没管（禁止建空目录假装有门禁）。
+    if not rules:
+        raise ValueError(f"{path.name}: 规则条目为空 —— 零条目的门禁必须判失败，不得静默通过")
+    # 重复 id 会让后来的规则覆盖先前的判定，且没有任何提示。
+    seen: dict[str, int] = {}
+    for r in rules:
+        rid = r.get("id", "<no-id>")
+        seen[rid] = seen.get(rid, 0) + 1
+    dups = sorted(k for k, v in seen.items() if v > 1)
+    if dups:
+        raise ValueError(f"{path.name}: 重复的规则 id {dups} —— 重复 id 会使规则静默互相覆盖")
     return meta, rules
 
 
-def run_gate(rule_file: pathlib.Path) -> tuple[Result, dict]:
+# 不使用 `files` 的 check 类型：它们按路径 / 命令 / 脚本工作，
+# 不存在 glob 零匹配导致「作用范围为空」的情形。
+CHECKS_WITHOUT_FILES = {"yaml_key_equals", "lock_digest", "lock_covers_glob",
+                        "toolchain_version", "run_script", "protoc_compile", "buf_lint"}
+
+
+def run_gate(rule_file: pathlib.Path, only: set[str] | None = None) -> tuple[Result, dict]:
     meta, rules = load_rules(rule_file)
+    if only:
+        known = {r.get("id") for r in rules}
+        unknown = sorted(only - known)
+        if unknown:
+            raise ValueError(f"{rule_file.name}: 未知规则 id {unknown}")
+        rules = [r for r in rules if r.get("id") in only]
     res = Result()
     for rule in rules:
+        rid = rule.get("id", "<no-id>")
         kind = rule.get("check")
         fn = CHECKS.get(kind)
         if fn is None:
-            res.add(rule.get("id", "<no-id>"), "FAIL", f"未实现的 check 类型: {kind}")
+            res.add(rid, "FAIL", f"未实现的 check 类型: {kind}")
+            continue
+        # R-21 fail-closed：`files` glob 匹配 0 个文件时，absence 类规则会
+        # 在空集合上「无命中即 PASS」——这是最隐蔽的一类假门禁
+        # （GATE-07 曾有 17 条规则指向 `proto/dialog.proto` 这类不存在的路径，
+        #   从 PROJECT-001 起就一直静默通过）。
+        files = rule.get("files")
+        if files is not None and kind not in CHECKS_WITHOUT_FILES and not expand(files):
+            res.add(rid, "FAIL",
+                    f"files glob 未匹配任何文件: {files}（规则作用范围为空 -> 静默通过）")
             continue
         try:
             fn(rule, res)
         except Exception as exc:  # noqa: BLE001
-            res.add(rule.get("id", "<no-id>"), "FAIL", f"规则执行异常: {exc}")
+            res.add(rid, "FAIL", f"规则执行异常: {exc}")
     return res, meta
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="PROJECT-001 门禁规则执行引擎")
     ap.add_argument("--gate", required=True, help="规则文件路径或 GATE-NN")
+    ap.add_argument("--rule", action="append", default=None,
+                    help="只跑指定规则 id（可重复）。用于逐规则注入矩阵的精确判定")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
@@ -534,7 +609,11 @@ def main() -> int:
         print(f"规则文件不存在: {a.gate}", file=sys.stderr)
         return 2
 
-    res, meta = run_gate(rf)
+    try:
+        res, meta = run_gate(rf, only=set(a.rule) if a.rule else None)
+    except ValueError as exc:
+        print(f"规则文件不可接受: {exc}", file=sys.stderr)
+        return 2
     if a.json:
         print(json.dumps({"gate": meta.get("gate"), "title": meta.get("title"),
                           "rows": res.rows, "pass": res.passed, "fail": res.failed},

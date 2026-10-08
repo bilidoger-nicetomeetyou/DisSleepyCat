@@ -30,9 +30,35 @@ class RegistrationCoordinator(
 ) {
     private val machine = AccountStateMachine()
 
+    /**
+     * 本协调器当前持有的账户标识。
+     *
+     * ## 为什么必须暴露它（PROJECT-001H C）
+     *
+     * 此前调用方要触发见证冲突只能自己重新解析一遍模板包才能拿到 `account_id`：
+     *
+     * ```kotlin
+     * onWitnessConflict(c, accountId)   // accountId 从哪来？只能重新 resolve 一次
+     * ```
+     *
+     * 那不只是啰嗦，而是**正确性风险**：重新解析依赖当下的 fixture / 派生器状态，
+     * 若期间状态漂移，传进去的就是**另一个**账户 id，而方法不会报错
+     * —— 账户仲裁在错误的账户上进行。
+     *
+     * `null` 表示尚未注册（还没有任何账户归属），此时状态只能是
+     * `UNKNOWN` / `ABSENT`。返回可空而不是抛异常，是为了让调用方能
+     * 把「还没注册」当正常业务分支处理，而不是当异常。
+     */
+    var accountId: String? = null
+        private set
+
     val state: RegistrationState get() = machine.state
     val stateVersion: Long get() = machine.stateVersion
     fun transitions(): List<TransitionRecord> = machine.transitions()
+
+    /** 账户标识；未注册时抛（用于内部编排等「必须已注册」的路径）。 */
+    fun requireAccountId(): String = accountId
+        ?: throw IllegalStateException("尚未注册：accountId 为 null（状态=${machine.state.wireName}）")
 
     /** 首次解析并建立账户：`ABSENT -> PROVISIONAL`。 */
     fun register(
@@ -46,6 +72,7 @@ class RegistrationCoordinator(
             TransitionCause.TEMPLATE_LINKED,
             nowUnixMs,
         )
+        accountId = account.accountId
         return RegistrationOutcome(
             accountId = account.accountId,
             state = machine.state,
@@ -78,7 +105,9 @@ class RegistrationCoordinator(
                 )
             }
         }
-        // 幂等命中：状态不变
+        // 幂等命中：状态不变。accountId 仍刷新为本次解析结果——
+        // 幂等意味着同一输入得到同一 id，因此这里是幂等的（不是"覆盖"）。
+        accountId = account.accountId
         return RegistrationOutcome(
             accountId = account.accountId,
             state = machine.state,
@@ -115,6 +144,15 @@ class RegistrationCoordinator(
      * 契约 `:38-39`：「本节点副本与见证方不一致，对账中。
      * **明确不是面向用户的错误状态**。」
      */
+    /**
+     * 无参重载：用本协调器持有的 `accountId`。
+     *
+     * 这是 C 的主要目的——调用方不再需要为了触发仲裁而重新解析。
+     */
+    fun onWitnessConflict(nowUnixMs: Long): Boolean =
+        onWitnessConflict(requireAccountId(), nowUnixMs)
+
+    /** 显式指定账户 id 的重载（多账户场景 / 对账工具）。 */
     fun onWitnessConflict(accountId: String, nowUnixMs: Long): Boolean {
         val arb: ArbitrationResult = ledger.arbitrate(accountId)
         if (!arb.hasConflict) return false

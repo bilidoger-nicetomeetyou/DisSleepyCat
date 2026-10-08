@@ -415,4 +415,90 @@ class AccountStateMachineTest {
             FixtureLoader.K_TEST_NON_PRODUCTION, "NON_PRODUCTION-registration",
         ).resolve(TemplateBundle(templates)).accountId
     }
+
+    // ===== PROJECT-001H C：accountId 对外暴露 =====
+
+    @Test
+    fun testAccountIdIsNullBeforeRegistration() {
+        val c = coordinator()
+        assertNull(c.accountId, "未注册时 accountId 必须为 null（可空而非抛异常）")
+        assertEquals(RegistrationState.UNKNOWN, c.state)
+        assertFailsWith<IllegalStateException> { c.requireAccountId() }
+    }
+
+    @Test
+    fun testAccountIdExposedAfterRegistration() {
+        val c = coordinator()
+        val out = c.register(TemplateBundle(templates), listOf("n1", "n2"), 1L)
+        assertEquals(out.accountId, c.accountId, "暴露的 id 必须与注册结果一致")
+        assertEquals(resolvedId(c), c.accountId, "与独立解析结果一致（同一编码器）")
+        assertEquals(c.accountId, c.requireAccountId())
+    }
+
+    @Test
+    fun testAccountIdStableAcrossIdempotentReRegister() {
+        val c = coordinator()
+        c.register(TemplateBundle(templates), listOf("n1", "n2"), 1L)
+        val first = c.accountId
+        c.markReady(2L)
+        c.reRegister(TemplateBundle(templates), listOf("n1", "n2"), 3L)
+        assertEquals(first, c.accountId, "幂等重放不得改变 accountId")
+    }
+
+    @Test
+    fun testAccountIdSurvivesUnrelatedStateTransitions() {
+        val c = coordinator()
+        c.register(TemplateBundle(templates), listOf("n1", "n2"), 1L)
+        val id = c.accountId
+        c.markReady(2L)
+        c.markQualityFallen(3L)
+        c.markRecovered(4L)
+        assertEquals(id, c.accountId, "状态相变不得改变账户归属")
+    }
+
+    /** 无参重载的存在意义：调用方不必为触发仲裁而重新解析（PROJECT-001H C）。 */
+    @Test
+    fun testOnWitnessConflictNoArgUsesHeldAccountId() {
+        val c = coordinator()
+        c.register(TemplateBundle(templates), listOf("n1", "n2"), 1L)
+        c.markReady(2L)
+        // 无冲突时两个重载行为一致
+        assertFalse(c.onWitnessConflict(3L))
+        assertFalse(c.onWitnessConflict(c.requireAccountId(), 3L))
+        assertEquals(RegistrationState.READY, c.state)
+    }
+
+    @Test
+    fun testOnWitnessConflictNoArgThrowsBeforeRegistration() {
+        val c = coordinator()
+        assertFailsWith<IllegalStateException> { c.onWitnessConflict(1L) }
+    }
+
+    @Test
+    fun testNewOverloadDoesNotAddSegment8bContent() {
+        val methods = RegistrationCoordinator::class.java.methods.map { it.name.lowercase() }
+        for (bad in listOf("deidentif", "disclosure", "destroykey", "purge")) {
+            assertFalse(methods.any { it.contains(bad) }, "不得引入 8b 语义：$bad")
+        }
+    }
+
+    /** 相变表语义未被 C 改动（契约 :47-56）——逐条复核。 */
+    @Test
+    fun testTransitionTableUnchangedByInterfaceFix() {
+        assertEquals(
+            setOf(RegistrationState.PROVISIONAL),
+            RegistrationState.LEGAL_TRANSITIONS[RegistrationState.ABSENT],
+        )
+        assertEquals(
+            setOf(RegistrationState.DEGRADED, RegistrationState.RECONCILING),
+            RegistrationState.LEGAL_TRANSITIONS[RegistrationState.READY],
+        )
+        assertTrue(
+            RegistrationState.FORBIDDEN_TRANSITIONS.contains(
+                RegistrationState.READY to RegistrationState.ABSENT,
+            ),
+            "F-05 禁止边仍在",
+        )
+        assertEquals(6, RegistrationState.entries.size, "状态数不变（8a 子集）")
+    }
 }
