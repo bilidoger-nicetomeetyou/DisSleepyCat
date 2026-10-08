@@ -1,0 +1,36 @@
+// ===========================================================================
+// DisSleepyCat CI 镜像的**国内 Maven 镜像注入**（Gradle init 脚本）
+//
+// 机制：Gradle 官方的 init script（~/.gradle/init.d/）。它对**所有** project
+// 与 settings 生效，是国内用户配置镜像的标准做法，不修改仓库任何文件。
+//
+// 顺序语义（约束 30 —— 不得强制只走镜像）：
+//   追加在**已有仓库之后**。dl.google.com 可达时，构件从它取；
+//   不可达时解析器软失败并落到这里。因此主仓库的兜底行为未被改变，
+//   也没有把任何仓库从列表里删掉。
+//
+// 为什么不改 module.yaml 的 repositories：
+//   实测（PROJECT-001K）Kotlin Toolchain 0.13.0 的 `repositories` 字段
+//   在解析路径上**完全无效** —— 声明阿里云后，构建日志里阿里云命中 0 次，
+//   maven.google.com 命中 19 次后超时。改它只会造成"已配置镜像"的错觉。
+//
+// 范围限制：只注入**只读**仓库，不注入任何 credentials / init script 级别的
+// 短路，不修改 resolutionStrategy，故不会掩盖构件解析失败。
+// ===========================================================================
+def MIRRORS = [
+    'https://maven.aliyun.com/repository/google',
+    'https://repo.huaweicloud.com/repository/maven',
+]
+
+settingsEvaluated { settings ->
+    MIRRORS.each { m ->
+        try { settings.pluginManagement.repositories.maven { url = uri(m) } } catch (ignored) { }
+        try { settings.dependencyResolutionManagement.repositories.maven { url = uri(m) } } catch (ignored) { }
+    }
+}
+
+allprojects { p ->
+    MIRRORS.each { m ->
+        try { p.repositories.maven { url = uri(m) } } catch (ignored) { }
+    }
+}

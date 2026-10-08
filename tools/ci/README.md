@@ -1,0 +1,218 @@
+# DisSleepyCat 自托管 CI runner 镜像（`dsf-gates`）
+
+> PROJECT-001K 交付物 D。目标：在**无 Google 可达性**的网络里，让
+> `tools/gate/ci-entry.sh --with-self` 达到 exit 0，并能编译 `androidApp`。
+
+---
+
+## 1. 这个镜像解决什么问题
+
+| 问题 | 本镜像的处理 |
+|---|---|
+| `dl.google.com` / `maven.google.com` 在 SNI 层被阻断 | hosts 覆盖表把二者指向回环地址，使其**快速失败**而非长时间超时；构件改由国内镜像提供 |
+| `services.gradle.org` 分发下载在首次执行时不稳定 | Gradle 9.5.0 发行版**预置**进镜像，`~/.gradle/wrapper/dists/...` 就位 |
+| `github.com` 不可达 → protoc / buf 官方 release 下不到 | 三个工具在构建期由 `tools/ci/vendor/` **COPY** 进来，版本由字节确定 |
+| Docker Hub 不可达 → 基础镜像拉不动 | 依赖宿主 `/etc/docker/daemon.json` 的 `registry-mirrors`（已在宿主配置好） |
+| `debian:bookworm-slim` 不含 `ca-certificates` → https apt 全挂 | Dockerfile 两段式 apt：先明文 http 装 `ca-certificates`，再切 https 国内镜像 |
+
+---
+
+## 2. 工具链版本（冻结）
+
+| 组件 | 版本 | 来源 | 校验方式 |
+|---|---|---|---|
+| `protoc` | `libprotoc 36.2` | `tools/ci/vendor/protoc`（COPY） | `fetch-tools.sh` 按 `--version` **精确匹配**后才暂存 |
+| `buf` | `1.73.0` | `tools/ci/vendor/buf`（COPY） | 同上 |
+| `gradle` | `9.5.0` | `tools/ci/vendor/gradle-9.5.0-bin.zip`（COPY） | Dockerfile 构建期 `unzip` + `.ok` 标记 |
+| JDK | OpenJDK `17.0.20` | Debian bookworm `openjdk-17-jdk-headless` | R-30 要求镜像自带 |
+| `adb` | `1:29.0.6-28` | Debian bookworm `adb` | **不用** Google platform-tools zip（不可达） |
+| Kotlin Toolchain | `0.13.0` | 由仓库内 `./kotlin` 自举 | 与仓库一致 |
+
+**为什么版本由字节确定而不是构建期联网下载**：R-22 要求门禁日志里的工具链
+版本可复核。若 Dockerfile 在构建时才下载，就存在「镜像构建于 T1、跑门禁于
+T2、T2 时上游已换版本」的时间差，日志里的版本与镜像标签就对不上。
+`fetch-tools.sh` 会在版本**不精确匹配**时直接失败，而不是「用相近版本凑合」。
+
+---
+
+## 3. 网络要求
+
+### 3.1 必须可达
+
+| 用途 | 主机 |
+|---|---|
+| apt | `deb.debian.org`（仅引导 ca-certificates 那一步） + 国内 Debian 镜像 |
+| Maven 镜像（兜底链） | `maven.aliyun.com`、`repo.huaweicloud.com` |
+| Maven Central | `repo1.maven.org`（实测可达，通常**不需要**镜像） |
+| Kotlin Toolchain 自举 | `packages.jetbrains.team`、`download.jetbrains.com`、`cache-redirector.jetbrains.com` |
+| Gradle 发行版（备用） | `services.gradle.org`（镜像已预置，正常不需要） |
+| Docker 基础镜像 | 宿主的 `registry-mirrors` |
+
+### 3.2 被主动阻断
+
+`maven.google.com`、`dl.google.com` → `127.0.0.1`。
+
+`tools/ci/prepare-net.sh` 在**容器启动时**现查 DNS 生成 hosts 覆盖表，
+不烘焙进镜像 —— CDN 的 IP 会变，烘焙的 IP 过期后镜像会静默失效，
+这正是 R-21 第 ④ 类「环境漂移」的同族问题。
+
+### 3.3 ⚠ hosts 覆盖的边界（必须知道）
+
+JDK 的 `-Djdk.net.hosts.file` **完全取代**系统解析器，**没有 DNS 回退**：
+覆盖表里没写的主机名一律解析失败。因此：
+
+- `prepare-net.sh` 的 `ALLOW` 名单必须覆盖全部会被访问的主机
+- 新增构建期网络依赖时，**必须**同步加进 `ALLOW`，否则表现为
+  `UnresolvedAddressException`（PROJECT-001K 实测踩到，见 02 报告 §3）
+- 名单里某个主机解析不到时**只警告不失败**（可能本就用不到），
+  但若 `ALLOW` 全部解析失败则 exit 2 —— 环境已坏，应 fail-closed
+
+### 3.4 不做什么（信任链）
+
+镜像**不**安装自签 CA、**不**做 MITM、**不**改 TLS 校验。
+hosts 覆盖的作用仅是让不可达主机**快速失败**，全程不产生 TLS 握手，
+信任链未被触碰（约束 11）。
+
+---
+
+## 4. 构建
+
+```bash
+cd <仓库根>
+
+# 第 1 步：暂存冻结工具链（需要本机已有对应版本的二进制）
+tools/ci/fetch-tools.sh
+#   -> tools/ci/vendor/{protoc,buf,gradle-9.5.0-bin.zip}
+#   -> 该目录由 .gitignore 的 `/tools/ci/vendor/` 精确排除
+
+# 第 2 步：构建镜像（构建上下文是仓库根目录）
+docker build -t dsf-gates:001k -f tools/ci/Dockerfile .
+```
+
+或用 compose：
+
+```bash
+docker compose -f tools/ci/docker-compose.yml build
+```
+
+### 覆盖构建参数
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `DEB_MIRROR` | `https://mirrors.aliyun.com/debian` | 回官方源传 `https://deb.debian.org/debian` |
+| `DEB_SECURITY_MIRROR` | `https://mirrors.aliyun.com/debian-security` | 同上 |
+| `PROTOC_VERSION` | `36.2` | **仅写入 OCI label 供复核**，实际版本由 vendor 里的字节决定 |
+| `BUF_VERSION` | `1.73.0` | 同上 |
+| `GRADLE_VERSION` | `9.5.0` | 同上，且决定预置路径中的版本号 |
+
+---
+
+## 5. 运行
+
+```bash
+# 门禁自检（含注入式自检）—— 交付物 D4 的验收动作
+docker compose -f tools/ci/docker-compose.yml run --rm gates
+
+# 直接用 docker run
+docker run --rm dsf-gates:001k selftest
+```
+
+入口子命令：
+
+| 子命令 | 行为 |
+|---|---|
+| `selftest` | 生成 hosts → 打印工具链版本 → `ci-entry.sh --with-self` |
+| `gate` | 同上但不注入自检：`ci-entry.sh` |
+| `android` | 生成 hosts → `./kotlin build -m androidApp`（R-31 的 CI 侧验证） |
+| `net` | 只生成 hosts 覆盖表并打印 |
+| `shell` | 交互式 shell（排障） |
+| `<其它>` | 原样 `exec`，用于 runner 驻留模式 |
+
+### ⚠ 入口不提供任何跳过开关
+
+`ci-entry.sh` 的退出码被原样传出：
+
+| 退出码 | 含义 | 容器 | job |
+|---|---|---|---|
+| 0 | 通过 | exit 0 | 绿 |
+| 1 | 存在失败门禁 / 断言不一致 | exit 1 | 红 |
+| 2 | 冻结工具链或 Kotlin 运行器不可用 | exit 2 | 红 |
+
+容器退出码即 job 红绿，与 `.github/workflows/gates.yml` 契约第 1/3 条一致。
+
+---
+
+## 6. GitHub Actions runner 注册
+
+镜像能跑门禁，但 `.github/workflows/gates.yml` 的 job 声明是
+`runs-on: [self-hosted, linux, dsf-gates]`，需要注册一个常驻 runner。
+
+### 6.1 前置
+
+- 仓库推送到远端（当前状态：10 commits **未推送**，见 07 报告）
+- 宿主机有 Docker（本机 29.8.2 / overlayfs / cgroup v2）
+- runner 二进制 —— ⚠ **GitHub Releases 在本网络不可达**，
+  `actions/runner` 的下载需要另行解决（见 §8 未闭环）
+
+### 6.2 注册步骤
+
+```bash
+# 1) 从镜像导出一份带 runner 的运行态（或用本镜像作为基础另建镜像）
+docker run -d --name dsf-runner \
+  --privileged \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /opt/dsc-runner:/opt/dsc-runner \
+  dsf-gates:001k sleep infinity
+docker exec -it dsf-runner /usr/local/bin/dsf-entrypoint net   # 生成 hosts
+
+# 2) 放入 runner 二进制与配置 token 后注册（token 由仓库管理员在
+#    Settings → Actions → Runners → New self-hosted runner 取得）
+docker exec -it dsf-runner /opt/dsc-runner/config.sh --url <仓库URL> --token <TOKEN> --labels dsf-gates
+
+# 3) 启动
+docker exec -d dsf-runner /opt/dsc-runner/run.sh
+```
+
+### 6.3 标签
+
+workflow 要求标签集合 `[self-hosted, linux, dsf-gates]`。`self-hosted` 与
+`linux` 由 runner 自动带；`dsf-gates` 通过 `--labels` 显式给出。
+
+### 6.4 job 内的工作目录
+
+runner 检出的工作副本与镜像内烘焙的 `/opt/dsc` **不是同一份**。
+因此镜像里预置的 Gradle 发行版与 hosts 覆盖表需要在新工作副本的语境下
+重新生效：
+
+- hosts：runner 的 job 步骤是**新进程**，不继承容器启动时的 `JAVA_TOOL_OPTIONS`。
+  必须在 job 步骤里显式设置，否则 Android 编译会退回长时间超时
+- Gradle 发行版：预置在 `/root/.gradle`，而 runner 以 `_work` 用户运行，
+  `HOME` 不同则读不到
+
+**这两点是本镜像尚未验证的部分**（登记为未闭环项，见 §8）——
+因为 runner 二进制本身下载不到，无法端到端验证。
+
+---
+
+## 7. 已知边界
+
+1. **不含 Android SDK / platform-tools zip**。`adb` 来自 Debian，
+   但 Android 构建所需的 SDK 组件由 AGP 从 Maven 仓库取（即 `aapt2` 走镜像），
+   故不依赖 Google 的 SDK zip 下载。
+2. **门禁注入式自检会临时改写仓库文件**。本镜像刻意**不** bind-mount 仓库，
+   而是用烘焙进镜像的副本，从结构上避免「容器里跑注入、宿主仓库被改」。
+3. **`fetch-tools.sh` 依赖本机已有对应版本的工具**。若本机也没有，
+   它会尝试 GitHub Releases（本网络不可达）并 fail-closed 报错。
+4. **镜像不是安全边界**。它是 CI 环境，不是不可信代码执行沙箱。
+   需要沙箱语义时另建（模块进程级沙箱仍是未闭环的 R-12）。
+
+---
+
+## 8. 未闭环
+
+| 项 | 原因 |
+|---|---|
+| runner 端到端注册 | GitHub Releases 不可达，`actions/runner` 二进制下不到 |
+| runner 模式下的 hosts / Gradle 预置跨用户生效 | 同上，无法验证（§6.4） |
+| 镜像与 Google 原始构件对拍 | 本网络不可达；只能三家互证 |
+| R-36 / R-38 真机验证 | 需要 API 34+ 设备；现有物理机是 API 29（见 03 报告） |

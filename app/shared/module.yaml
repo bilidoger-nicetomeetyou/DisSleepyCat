@@ -2,6 +2,16 @@ product:
   type: kmp/lib
   platforms: [ android, wasmJs ]
 
+# PROJECT-001K：与 app/androidApp 同因（详见该文件的说明与 tools/ci/README.md §3）。
+# 本模块的 $compose.* / $libs.androidx.lifecycle.* 自身在 Maven Central（可达），
+# 但它们的 **androidx.compose.* / androidx.lifecycle.* 传递依赖在 Google Maven**，
+# 而 `maven.google.com` 的 TCP 443 在本网络不可连 —— 编译日志实测卡在
+# `:shared:resolveDependenciesAndroid` 拉取 androidx.compose.material:material-ripple 等 8 个坐标。
+# `repositories` 的 URL 形式无效（实测命中 0 次），只有名字 `mavenLocal` 被特殊处理。
+# 追加而非替换：默认仓库（Maven Central + maven.google.com）保持不变（约束 30）。
+repositories:
+  - mavenLocal
+
 dependencies:
   - //core
   - $compose.runtime

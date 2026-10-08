@@ -1,0 +1,50 @@
+# ============================================================================
+# .dockerignore —— 缩小 tools/ci/Dockerfile 的构建上下文
+#
+# 原则（比 .gitignore 更严，因为这里错配的后果是**镜像跑不起来**而非泄露）：
+#
+#   **保留 .git**。tools/gate/checks/repo-hygiene.sh 的 W2/W3/W4 用
+#   `git rev-parse` / `git check-ignore` / `git ls-files` 反证 .gitignore 有效性。
+#   该脚本在无 git 时虽然会**补齐同样的断言编号**（保证 R-37 的断言集合不随
+#   环境漂移），但同时会把 W2/W3/W4 记为错误 -> 门禁 exit 1。
+#   即：镜像里没有 .git，门禁必然红。故 .git 必须在上下文内。
+#
+#   **不排除 tools/ci/vendor/**。Dockerfile 从那里 COPY 冻结工具链，
+#   排除掉会让镜像构建直接失败（fail-closed，符合预期）。
+# ============================================================================
+
+# --- 构建产物（容器内会重新生成）---
+build/
+.build/
+.kotlin/
+out/
+amper-*
+.kotlin-build/
+
+# --- 本地工具链缓存 ---
+.gradle/
+.tools/
+.cache/
+
+# --- IDE ---
+.idea/
+.vscode/
+.settings/
+
+# --- 字节码 / 临时 ---
+__pycache__/
+*.pyc
+*.pyo
+*.log
+logs/
+
+# --- 密钥材料（仓库内本就不该有；此处是第二道，且避免误打包本地文件）---
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.env
+.env.*
+local.properties

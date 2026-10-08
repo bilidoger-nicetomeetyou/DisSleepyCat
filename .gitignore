@@ -79,6 +79,10 @@ logs/
 .tools/
 /tmp/
 .cache/
+# CI 镜像的冻结工具链暂存区（tools/ci/fetch-tools.sh 生成）。
+# 用根锚定的目录路径，不用通配：64MB 的 protoc/buf/Gradle 不应入库，
+# 而 tools/ci/ 下其余文件（Dockerfile 等）必须入库。
+/tools/ci/vendor/
 
 # --- 系统 ---
 .DS_Store

@@ -221,14 +221,44 @@ inject app/androidApp/src/AndroidManifest.xml GATE-05 "删掉 fullBackupContent 
   "G05-060"
 rm_f_probe="app/androidApp/res/xml/data_extraction_rules.xml"
 if [[ -f "$rm_f_probe" ]]; then
-  cp "$rm_f_probe" /tmp/opencode/der.bak
-  rm -f "$rm_f_probe"
-  "$PY" "$RUNNER" --gate GATE-05 >"$out" 2>&1; rc=$?
-  cp /tmp/opencode/der.bak "$rm_f_probe"; rm -f /tmp/opencode/der.bak
-  if [[ $rc -ne 0 ]] && grep -q "\[FAIL\] G05-060\b" "$out"; then
-    echo "  [ok  ] 删掉 data_extraction_rules.xml -> 被捕获 (exit=$rc, 编号: G05-060)"; pass=$((pass+1)); strategy_pass=$((strategy_pass+1))
+  # PROJECT-001K 修复：备份路径原为硬编码的 /tmp/opencode/der.bak。
+  #
+  # ## 为什么这是必须修的（不是洁癖）
+  #
+  # /tmp/opencode 是**某台开发机的私有目录**，被写死进了入库脚本。
+  # 在那台机器上它存在 -> 一切正常；在**任何其它环境**（CI 容器、新克隆、
+  # 另一台开发机）里 `cp` 备份失败，但脚本**不看返回值**就继续：
+  #   1) cp 备份失败（静默）
+  #   2) rm -f 删掉一个**已入库**的源文件        <- 破坏仓库
+  #   3) 恢复用的 cp 同样失败 -> 文件**永久消失**
+  # 而本用例此时仍会打印 [ok] —— 因为 G05-060 确实抓到了"文件缺失"，
+  # 于是**验证动作本身被记为通过**。PROJECT-001K 在容器里实测到：
+  # 门禁自检把 app/androidApp/res/xml/data_extraction_rules.xml 删掉后
+  # 不再恢复，随后注入矩阵的 G05-060 基线报「文件缺失」。
+  #
+  # 这与 PROJECT-001I（脚本化编辑吞掉相邻函数）同族，且更隐蔽：
+  # 001I 至少会报错，这里是**破坏 + 报成功**。
+  #
+  # 修法：与本文件 inject() 一致地用 mktemp，且**备份失败就不删**。
+  der_bak="$(mktemp)"
+  if ! cp "$rm_f_probe" "$der_bak"; then
+    echo "  [ERR ] 备份 $rm_f_probe 失败 -> 放弃本用例（宁可不测，不可破坏仓库）"
+    fail=$((fail+1)); rm -f "$der_bak"
+  elif [[ ! -s "$der_bak" ]]; then
+    echo "  [ERR ] 备份 $der_bak 为空 -> 放弃本用例（宁可不测，不可破坏仓库）"
+    fail=$((fail+1)); rm -f "$der_bak"
   else
-    echo "  [FAIL] 删掉 data_extraction_rules.xml -> 未被 G05-060 捕获 (exit=$rc)"; fail=$((fail+1))
+    rm -f "$rm_f_probe"
+    "$PY" "$RUNNER" --gate GATE-05 >"$out" 2>&1; rc=$?
+    cp "$der_bak" "$rm_f_probe"; rm -f "$der_bak"
+    # 恢复必须被验证：否则本用例可能在仓库已损坏的状态下报 [ok]。
+    if [[ ! -f "$rm_f_probe" ]]; then
+      echo "  [ERR ] 恢复 $rm_f_probe 失败 -> 本用例判失败（仓库已损坏）"; fail=$((fail+1))
+    elif [[ $rc -ne 0 ]] && grep -q "\[FAIL\] G05-060\b" "$out"; then
+      echo "  [ok  ] 删掉 data_extraction_rules.xml -> 被捕获 (exit=$rc, 编号: G05-060)"; pass=$((pass+1)); strategy_pass=$((strategy_pass+1))
+    else
+      echo "  [FAIL] 删掉 data_extraction_rules.xml -> 未被 G05-060 捕获 (exit=$rc)"; fail=$((fail+1))
+    fi
   fi
 fi
 

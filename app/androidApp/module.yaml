@@ -1,5 +1,31 @@
 product: android/app
 
+# PROJECT-001K：AndroidX / Compose 构件的来源声明。
+#
+# ## 为什么需要这一行
+#
+# 本网络下 `maven.google.com` 的 TCP 443 **不可连**（已试系统 DNS 与
+# 8.8.8.8 / 223.5.5.5 / 119.29.29.29 返回的全部 anycast IP）。
+# Kotlin Toolchain 0.13.0 的依赖解析**硬编码**该地址，且 `repositories`
+# 的 URL 形式在解析路径上**无效**（实测：声明阿里云后命中 0 次）。
+# 唯一被特殊处理的是名字 `mavenLocal`，故用本地仓库承载来自
+# `dl.google.com/dl/android/maven2`（唯一可达的 Google 端点，HTTP 200）
+# 预取的构件。
+#
+# ## 信任链
+#
+# 预取过程走 HTTPS + 系统 CA，证书为 Google 真实证书链，无 MITM、无自签 CA。
+# 填充脚本：tools/ci/fetch-google-maven.py（输出 ~/.m2/repository）。
+#
+# ## 约束 30（不改变 dl.google.com 的兜底行为）
+#
+# 这一行是**追加**而非替换：mavenLocal 之外，amper 的默认仓库
+# （Maven Central + maven.google.com）仍然保留。Maven Central 实测可达，
+# 不受影响；maven.google.com 若在别的网络可达，仍会按原顺序被使用。
+# 本地仓库为空时解析会落到默认仓库，不会因此失败。
+repositories:
+  - mavenLocal
+
 dependencies:
   - //app/shared
   - //app/frontend-core

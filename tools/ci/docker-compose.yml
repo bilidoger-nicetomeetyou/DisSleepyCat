@@ -1,0 +1,59 @@
+# ============================================================================
+# tools/ci/docker-compose.yml —— 本地自托管 runner 的启动编排（PROJECT-001K D2）
+#
+# 默认服务 `gates` 做一次性的门禁自检（= D4 的验收动作）：
+#   docker compose -f tools/ci/docker-compose.yml run --rm gates
+#
+# ⚠ 为什么**不** bind-mount 仓库进容器：
+#   tools/gate/self-test.sh 与 injection-matrix.py 会**临时改写仓库文件**
+#   来证明门禁真的会 fail。它们共用 REPO_MUTATION 互斥锁，但那只防并发，
+#   不防「容器里跑、宿主机被改」。门禁的源码副本烘焙在镜像里，天然隔离。
+#   需要改代码后复跑时，走 `docker compose build` 重新烘焙，而不是挂载。
+#
+# ⚠ 长期驻留的 runner 服务见 README「runner 注册」一节；那个模式才需要
+#   把 GitHub Actions runner 的工作目录挂出来。
+# ============================================================================
+name: dsf-gates
+
+services:
+  gates:
+    build:
+      context: ../..
+      dockerfile: tools/ci/Dockerfile
+      args:
+        # 需要时覆盖为官方源： DEB_MIRROR: https://deb.debian.org
+        DEB_MIRROR: https://mirrors.aliyun.com/debian
+        DEB_SECURITY_MIRROR: https://mirrors.aliyun.com/debian-security
+        PROTOC_VERSION: "36.2"
+        BUF_VERSION: "1.73.0"
+        GRADLE_VERSION: "9.5.0"
+    image: dsf-gates:001k
+    # 门禁注入式自检要 fork 大量子进程并临时改写 57 个受冻结文件，
+    # 给足资源；实测 12 核 / 14.8GiB 主机上约 10 分钟。
+    deploy:
+      resources:
+        limits:
+          cpus: "8"
+          memory: 8G
+    environment:
+      # ci-entry.sh 只认 DSC_PROTOC / DSC_BUF；这里指到镜像内的冻结二进制，
+      # 防止 PATH 上偶然存在的其它版本被取用（R-22 / gates.yml 的同样做法）。
+      DSC_PROTOC: /opt/dsf-tools/bin/protoc
+      DSC_BUF: /opt/dsf-tools/buf
+      DSC_KOTLIN: ./kotlin
+    command: ["selftest"]
+    # 门禁需要写 build/logs（gates.yml 契约第 5 条：日志必须完整保留）
+    volumes:
+      - gates-logs:/opt/dsc/build/logs
+
+  # 只生成网络 hosts 覆盖表并打印 —— 排查「容器里能不能联网」用
+  netcheck:
+    build:
+      context: ../..
+      dockerfile: tools/ci/Dockerfile
+    image: dsf-gates:001k
+    command: ["net"]
+    profiles: ["debug"]
+
+volumes:
+  gates-logs:
