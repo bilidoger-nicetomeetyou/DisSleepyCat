@@ -1,10 +1,10 @@
 package com.example.dissleepycat.server
 
-import com.example.dissleepycat.server.identity.ChannelBinding
-import com.example.dissleepycat.server.identity.DeviceIdentity
-import com.example.dissleepycat.server.identity.ReplayGuard
-import com.example.dissleepycat.server.identity.SealedBlobCodec
-import com.example.dissleepycat.server.identity.WriteAuthorizationIssuer
+import com.example.dissleepycat.core.identity.ChannelBinding
+import com.example.dissleepycat.core.identity.DeviceIdentity
+import com.example.dissleepycat.core.identity.ReplayGuard
+import com.example.dissleepycat.core.identity.SealedBlobCodec
+import com.example.dissleepycat.core.identity.WriteAuthorizationIssuer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

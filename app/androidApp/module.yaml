@@ -27,6 +27,8 @@ repositories:
   - mavenLocal
 
 dependencies:
+  - //core
+  - //core-session
   - //app/shared
   - //app/frontend-core
   - $libs.androidx.activity.compose

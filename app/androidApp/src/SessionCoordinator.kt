@@ -1,5 +1,7 @@
 package com.example.dissleepycat
 
+import com.example.dissleepycat.core.session.SessionState
+import com.example.dissleepycat.core.session.SessionStateMachine
 import com.example.dissleepycat.frontend.HostSessionState
 import com.example.dissleepycat.frontend.PassiveLinkState
 import kotlinx.coroutines.CancellationException
@@ -46,16 +48,19 @@ import kotlinx.coroutines.launch
  * | attestation 链 | PROJECT-003（无 TEE 样本，源码注释已登记） |
  * | 会话相变规则 | PROJECT-002 的 `SessionStateMachine`（**不复制**） |
  *
- * ## 已知阻塞：会话层目前无法被 androidApp 消费
+ * ## PROJECT-001N 的变化：上述阻塞**已解除**
  *
- * PROJECT-001M 实测：给 androidApp 加 `//server` 依赖会**编译失败** ——
- * ktor-server / netty 的传递 jar 在 `MergeJavaResWorkAction` 撞车
- * （多个 jar 同名 `META-INF/license/LICENSE.webbit.txt`）。
- * 而把 `SessionStateMachine` 移进 `core` 需要先处理
- * `core` 的 wasmJs 源码集（该文件用 `java.security.*`）。
+ * PROJECT-001M 记录了两条阻塞；001N（PROJECT-002C）都解决了：
  *
- * 因此本类**只**驱动状态、不引入握手类型：把那部分留给
- * 上述两个阻塞解决之后。这不是偷懒 —— 是把"能做的"与"做不了的"分开。
+ *   ① `//server` 依赖令 ktor jar 撞车 → 会话核心下沉到 **`core-session`**
+ *      模块（`kmp/lib`，platforms `[jvm, android]`，不含 wasmJs），
+ *      androidApp 依赖它即可，**不再拉 ktor**。
+ *   ② 移进 `core` 会破坏 wasmJs → 改为**独立模块**而非 core 的源码集：
+ *      amper 0.13.0 把 `src` 目录下全树对每个平台编译，没有源码集逃生口；
+ *      `core-session` 不声明 wasmJs，那些文件就根本不会被 wasmJs 编译。
+ *
+ * 于是本类现在**真的调用冻结的 6 态相变表**（`SessionStateMachine`），
+ * 而不是自己在 frontend-core 里另写一份 —— 后者会是第二个 oracle（约束 26）。
  *
  * @param channelFactory 已装配的 mTLS 通道工厂。今天的实现是
  *   [HostDependencies.PendingChannelFactory]，`open()` 显式抛异常。
@@ -142,13 +147,25 @@ class SessionCoordinator(
                 return@launch
             }
 
-            // 会话已协商成功：NEGOTIATING -> ACTIVE 的推进归 PROJECT-002B
-            // 的 SessionStateMachine 接入（当前被 ktor 撞车阻塞，见类注释）。
-            // 在它落地前，**不**在这里手写相变。
-            onUnavailable(
-                "会话层接入未完成（PROJECT-002B：SessionStateMachine 尚不能" +
-                    "被 androidApp 消费，见 framework/docs/PROJECT-001M/01）",
-            )
+            // 到这里说明通道真的建立了。推进**冻结的** 6 态相变表 ——
+            // UNKNOWN -> NEGOTIATING -> ACTIVE，逐条走
+            // SessionStateMachine.LEGAL_TRANSITIONS，不在这里另写规则。
+            //
+            // ⚠ 相变表是唯一 oracle（PROJECT-002）。本类只**驱动**它，
+            //   不解释它：任何"某相变应该合法"的判断都在
+            //   core-session 的 SessionStateMachine 里，由 server 的
+            //   193 个测试锁定。
+            val machine = SessionStateMachine(sessionId = peerNodeId)
+            if (!machine.tryTransition(SessionState.SESSION_NEGOTIATING)) {
+                onUnavailable("UNKNOWN -> NEGOTIATING 被冻结相变表拒绝（不应发生）")
+                return@launch
+            }
+            if (!machine.tryTransition(SessionState.SESSION_ACTIVE)) {
+                onUnavailable("NEGOTIATING -> ACTIVE 被冻结相变表拒绝（不应发生）")
+                return@launch
+            }
+            state = machine.state.toHostSessionState()
+            onEstablished(state, PassiveLinkState.LINK_STATE)
         }
     }
 
@@ -166,4 +183,25 @@ class SessionCoordinator(
          */
         const val VIRTUAL_IP_PLACEHOLDER = ""
     }
+}
+
+/**
+ * 冻结的 `SessionState` -> frontend-core 的 `HostSessionState`。
+ *
+ * 两份枚举**按 id 一一对应**（两边都有 6 态，id 0..5）。
+ * 这是**翻译**，不是第二个 oracle：
+ *   - 状态**语义**仍由 `core-session` 的相变表唯一决定；
+ *   - frontend-core 只负责"这个态要不要常驻前台"之类的宿主策略。
+ *
+ * 用 `when` 穷尽而非 `entries.firstOrNull { it.id == ... }`：
+ * 日后新增态时这里会**编译失败**，而不是静默映射到 UNKNOWN ——
+ * 后者会让"新状态被当成未知状态"这种退化无声发生。
+ */
+private fun SessionState.toHostSessionState(): HostSessionState = when (this) {
+    SessionState.SESSION_UNKNOWN -> HostSessionState.UNKNOWN
+    SessionState.SESSION_NEGOTIATING -> HostSessionState.NEGOTIATING
+    SessionState.SESSION_ACTIVE -> HostSessionState.ACTIVE
+    SessionState.SESSION_DEGRADED -> HostSessionState.DEGRADED
+    SessionState.SESSION_DRAINING -> HostSessionState.DRAINING
+    SessionState.SESSION_CLOSED -> HostSessionState.CLOSED
 }

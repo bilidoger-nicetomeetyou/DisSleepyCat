@@ -1,5 +1,12 @@
 product: wasm-js/app
 
+# PROJECT-001N：mavenLocal。webApp 自身的依赖（$compose.ui）原先只能从
+# repo1.maven.org + maven.google.com（被 /etc/hosts 阻断）来，而 app/shared
+# 声明的 mavenLocal 只覆盖 shared 自己的解析，**不会**传递给本模块。
+# 追加而非替换（约束 30）。
+repositories:
+  - mavenLocal
+
 dependencies:
   - //app/shared
   - $compose.ui

@@ -4,7 +4,7 @@ import com.example.dissleepycat.server.passive.AccountAvailability
 import com.example.dissleepycat.server.passive.Budget
 import com.example.dissleepycat.server.passive.ModalityTier
 import com.example.dissleepycat.server.passive.Outcome
-import com.example.dissleepycat.server.session.PassiveLinkState
+import com.example.dissleepycat.core.session.PassiveLinkState
 import com.example.dissleepycat.server.passive.PassivePresence
 import com.example.dissleepycat.server.passive.PassiveScheduler
 import com.example.dissleepycat.server.passive.PresenceState

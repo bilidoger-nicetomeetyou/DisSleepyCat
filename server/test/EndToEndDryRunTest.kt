@@ -7,12 +7,12 @@ import com.example.dissleepycat.server.e2e.DryRunFailed
 import com.example.dissleepycat.server.e2e.EndToEndDryRun
 import com.example.dissleepycat.server.e2e.PipelineOrder
 import com.example.dissleepycat.server.e2e.PipelineStage
-import com.example.dissleepycat.server.session.PassiveLinkState
-import com.example.dissleepycat.server.identity.DeviceIdentity
+import com.example.dissleepycat.core.session.PassiveLinkState
+import com.example.dissleepycat.core.identity.DeviceIdentity
 import com.example.dissleepycat.server.passive.AccountAvailability
 import com.example.dissleepycat.server.passive.ModalityTier
 import com.example.dissleepycat.server.passive.Outcome
-import com.example.dissleepycat.server.session.SessionState
+import com.example.dissleepycat.core.session.SessionState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

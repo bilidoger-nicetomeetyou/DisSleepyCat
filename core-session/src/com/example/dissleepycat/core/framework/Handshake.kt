@@ -1,7 +1,7 @@
-package com.example.dissleepycat.server.framework
+package com.example.dissleepycat.core.framework
 
-import com.example.dissleepycat.server.identity.ChannelBinding
-import com.example.dissleepycat.server.identity.DeviceIdentity
+import com.example.dissleepycat.core.identity.ChannelBinding
+import com.example.dissleepycat.core.identity.DeviceIdentity
 
 /**
  * 框架握手 —— PROJECT-002 / `framework.proto` `FrameworkService.Handshake` + `OpenSession`。

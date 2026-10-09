@@ -1,6 +1,6 @@
 package com.example.dissleepycat.server.capability
 
-import com.example.dissleepycat.server.identity.DeviceIdentity
+import com.example.dissleepycat.core.identity.DeviceIdentity
 
 /**
  * 节点能力声明与注册 —— PROJECT-014 / ADR-003 + ADR-004。

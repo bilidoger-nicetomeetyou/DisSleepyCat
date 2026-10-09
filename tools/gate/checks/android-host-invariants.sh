@@ -106,6 +106,64 @@ else
   fi
 fi
 
+# --- AH9：DisSleepyCatApplication 必需成员（PROJECT-001N / R-39 收口）---
+#
+# 为什么需要它：PROJECT-001L 之后 androidApp 有四个互相依赖的文件，
+# 001M/001N 的 CR-013 补了 AH7（HostSessionBridge）与 AH8（HostSurface），
+# 只剩本文件无守卫。R-39 覆盖因此停在 3/4。
+#
+# 失效形态与 AH1/AH7 的区别（C1 的分析）：
+#   - 删掉 `bridge` / `sessionCoordinator` **字段声明** -> 仍能编译吗？
+#     不能（onCreate 里引用它们）。这类是弱守卫。
+#   - 删掉 `attemptSession(` 这个**调用** -> **仍能编译**（字段还在，只是没人调），
+#     但「会话状态恒为 UNKNOWN」这个 001L 发现的缺陷会静默回归。
+#     这是本检查点真正要守的形态。
+#   - 只删 `sessionCoordinator = SessionCoordinator(...)` 赋值 -> 仍能编译
+#     （字段可空），但桥接永不建立。
+dsf_result_mark AH9_application_members
+APP_FILE="app/androidApp/src/DisSleepyCatApplication.kt"
+if [[ ! -f "$APP_FILE" ]]; then
+  bad "AH9 缺少 $APP_FILE（依赖装配入口缺失，进程启动即崩）"
+else
+  # 字段声明（查声明形态，不是标识符 —— R-39 家族纪律）
+  for decl in "private var bridge: HostSessionBridge?" \
+              "private var sessionCoordinator: SessionCoordinator?"; do
+    if ! grep -q "$decl" "$APP_FILE"; then
+      bad "AH9 $APP_FILE: 缺少字段声明 ${decl}"
+    fi
+  done
+
+  # onCreate 里的两个**建立动作**。少了任何一个，链路就断，
+  # 且断得悄无声息（字段可空，编译通过）。
+  if ! grep -q "bridge = HostSessionBridge(this)" "$APP_FILE"; then
+    bad "AH9 $APP_FILE: onCreate 未建立 HostSessionBridge（001L 的桥接会静默失效）"
+  fi
+  # 同上锚定到行首：调用与赋值都必须存在且都是**语句级**。
+  # 只查调用的话，「`if (false) sessionCoordinator = SessionCoordinator(...)`」
+  # 这种把赋值藏进死分支的改法会漏网（PROJECT-001N 注入用例 ③ 实测抓到）。
+  if ! grep -qE "^[[:space:]]+sessionCoordinator = SessionCoordinator\(" "$APP_FILE"; then
+    bad "AH9 $APP_FILE: onCreate 未以语句形式建立 SessionCoordinator（001M 的触发路径会静默失效）"
+  fi
+
+  # 关键**调用**：attemptSession(。少了它 -> 仍能编译，
+  # 但 hostSessionState 恒为 UNKNOWN，R-36/R-38 无从验证。
+  #
+  # 必须匹配调用形态（带左括号）而不是类型名：文件头 KDoc 里会出现
+  # `[SessionCoordinator]` 这类文档引用，只匹配类型名会让守卫失效
+  # （PROJECT-001M 的 AH7 两次踩到同一形态）。
+  if ! grep -q "attemptSession(" "$APP_FILE"; then
+    bad "AH9 $APP_FILE: 未调用 attemptSession(（会话状态将恒为 UNKNOWN；R-36/R-38 无从验证）"
+  fi
+
+  # 状态变更入口：onSessionStateChanged 必须存在且驱动桥接。
+  if ! grep -q "fun onSessionStateChanged(" "$APP_FILE"; then
+    bad "AH9 $APP_FILE: 缺少 fun onSessionStateChanged(（会话层无处提交状态）"
+  fi
+  if ! grep -q "bridge?.sync(" "$APP_FILE"; then
+    bad "AH9 $APP_FILE: onSessionStateChanged 未驱动 bridge?.sync（状态变更不会传递到服务）"
+  fi
+fi
+
 # --- AH3/AH4：Manifest 必须声明全部前台服务精确类型权限，且不重复 ---------
 dsf_result_mark AH3_manifest_permissions
 dsf_result_mark AH4_no_duplicate_permission

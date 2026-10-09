@@ -1,7 +1,17 @@
 product: jvm/app
 
+# PROJECT-001N（B1）：mavenLocal —— 容器内 `kotlin test -m server` 依赖解析停滞
+# 40 min 的直接原因。server 的依赖（ktor / logback / kotlinx）原先只能从
+# repo1.maven.org（慢）+ maven.google.com（被 /etc/hosts 阻断）来；
+# 宿主能过是因为有 amper 自己的 ~/.cache/JetBrains/Kotlin/.m2.cache。
+#
+# 与 androidApp / app/shared 的处理一致：**追加**而非替换，默认仓库不变（约束 30）。
+repositories:
+  - mavenLocal
+
 dependencies:
   - //core
+  - //core-session
   - $ktor.server.core
   - $ktor.server.netty
   - $libs.logback.classic

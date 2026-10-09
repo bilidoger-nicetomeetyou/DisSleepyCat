@@ -1,0 +1,32 @@
+# core-session —— 会话核心（PROJECT-002C / PROJECT-001N 下沉）
+#
+# ## 为什么单独一个模块，而不是 core 的 jvmMain 源码集
+#
+# 原计划是把 server/src/{session,framework,identity} 移进 core/src/jvmMain/。
+# **实测 amper 0.13.0 不支持**：`core/src/jvmMain/` 与 `core/src/jvm/` 两种布局
+# 都被当成通用源码编译，在 `core:compileWasmJs` 时报
+#   ERROR: unresolved reference 'java'
+# （这些文件用 java.security.* / javax.crypto.*，wasmJs 上没有）。
+#
+# amper 在该版本把 `src/**` 全树对每个已声明平台编译，没有源码集逃生口。
+# 因此改为独立模块，只声明 jvm + android —— wasmJs 不在列表里，
+# 于是**根本不会编译这些文件**，core 的 wasmJs 目标（webApp 依赖）不受影响。
+#
+# ## 为什么 androidApp 需要它
+#
+# PROJECT-001M 实测：给 androidApp 加 `//server` 依赖会让 ktor-server /
+# netty 的传递 jar 在 Android 的 MergeJavaResWorkAction 撞车
+# （多个 jar 同名 META-INF/license/LICENSE.webbit.txt）。
+# 而 frontend-core 的 HostSessionState **只有词汇、没有相变表** ——
+# 冻结的 6 态相变表原先只在 server 里。
+# ⇒ 在 androidApp 重写相变规则会产生**第二个 oracle**（约束 26）。
+# 把会话核心下沉到本模块，是唯一能同时满足
+# 「单一 oracle」与「androidApp 不拉 ktor」的解。
+product:
+  type: kmp/lib
+  platforms: [ jvm, android ]
+
+# mavenLocal：容器内解析必需（理由同 server/module.yaml）。
+# **追加**而非替换，默认仓库不变（约束 30）。
+repositories:
+  - mavenLocal

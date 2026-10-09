@@ -1003,3 +1003,87 @@ PROJECT-001L 之后 androidApp 从「一个文件」变成四个互相依赖的�
 | SEC | SEC-012 | **APPROVE** | 两个守卫均为**收紧**方向：G11-150 恢复被静默剥夺的覆盖面；AH7/AH8 在既有「不得绕过 `requiresForegroundService`」之外再加一层机械断言。未放宽任何既有检查 |
 
 **计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+---
+
+## CR-014 —— AH9：`DisSleepyCatApplication.kt` 结构守卫
+
+**类型**：`ADDITIVE_GUARD`
+**触发**：PROJECT-001N（交付 C）
+**签署**：ARCH + SEC 双签（见本节末）
+
+### 一、背景：R-39 覆盖停在 3/4
+
+PROJECT-001I 的事故形态是「脚本化编辑删掉相邻函数」。
+CR-013（001M）把 AH1 覆盖从 1 个文件扩到 3 个
+（`ForegroundHostService.kt` / `HostSessionBridge.kt` / `HostSurface.kt`），
+但 `DisSleepyCatApplication.kt` 仍无守卫 —— R-39 覆盖 3/4。
+
+### 二、失效形态分析（C1：哪些是弱守卫，哪些是真缺口）
+
+| 删掉的东西 | 编译是否失败 | 是否需守卫 |
+|---|---|---|
+| `bridge` 字段声明 | **是**（`onCreate` 引用它） | 弱守卫 |
+| `sessionCoordinator` 字段声明 | **是**（同上） | 弱守卫 |
+| `bridge = HostSessionBridge(this)` 赋值 | **是**（字段未初始化即用） | 弱守卫 |
+| `sessionCoordinator = SessionCoordinator(...)` 赋值 | **否**（字段可空 `?`） | ✅ **真缺口** |
+| `sessionCoordinator?.attemptSession(...)` 调用 | **否**（可空安全调用可省） | ✅ **真缺口** |
+| `bridge?.sync(...)` | **否** | ✅ **真缺口** |
+
+后三类是 AH9 的核心：**编译通过、门禁通过，但行为静默退化**。
+其中最严重的是 `attemptSession(` —— 删掉它，
+PROJECT-001L 发现的「hostSessionState 恒为 UNKNOWN」会原样回归，
+而 R-36 / R-38 又一次变得无从验证。
+
+### 三、检查点
+
+`AH9_application_members`（`tools/gate/checks/android-host-invariants.sh`）：
+
+| 检查 | 形态 |
+|---|---|
+| `bridge` 字段声明 | `private var bridge: HostSessionBridge?` |
+| `sessionCoordinator` 字段声明 | `private var sessionCoordinator: SessionCoordinator?` |
+| bridge 赋值 | `^[[:space:]]+bridge = HostSessionBridge\(this\)` |
+| coordinator 赋值 | `^[[:space:]]+sessionCoordinator = SessionCoordinator\(` |
+| **`attemptSession(` 调用** | 带左括号的调用形态 |
+| `fun onSessionStateChanged(` | 函数声明 |
+| `bridge?.sync(` | 调用形态 |
+
+⚠ **两道 R-39 家族纪律都在本 CR 被实测逼出来**：
+
+1. **必须匹配调用/声明形态，不能匹配标识符**。
+2. **必须锚定到行首（`^\s+`）**，不能只查子串。
+   PROJECT-001N 注入用例 ③：「`if (false) sessionCoordinator = SessionCoordinator(...)`」
+   —— 赋值被藏进死分支，**子串仍然命中**，守卫失效。
+   同一形态在 PROJECT-001M 的 AH7 已踩过一次（KDoc 文档引用），
+   这是该家族第三次要求收紧。
+
+### 四、注入用例与负向验证（5 项，全部命中）
+
+| # | 注入 | 结果 |
+|---|---|---|
+| ① | 删 `sessionCoordinator` 字段声明 | ✅ FAIL「缺少字段声明」 |
+| ② | 删 `sessionCoordinator?.attemptSession(...)` 调用 | ✅ FAIL「未调用 attemptSession(」 |
+| ③ | 赋值藏进死分支 `if (false) sessionCoordinator = …` | ✅ FAIL「未以语句形式建立」 |
+| ④ | 把 `attemptSession(` 换成 `noop(`（KDoc 引用不算命中） | ✅ FAIL「未调用 attemptSession(」 |
+| ⑤ | 删 `bridge = HostSessionBridge(this)` 赋值 | ✅ FAIL「onCreate 未建立 HostSessionBridge」 |
+
+### 五、断言数影响
+
+| 指标 | CR-013 后 | **CR-014 后** |
+|---|---|---|
+| 规则数 | 291 | **291**（未新增规则，只扩断言集） |
+| 断言数 | 291 | **292** |
+| 注入矩阵 | 291/291 | 待复跑 |
+| 新增检查点 id | — | **1**（AH9） |
+
+`GATE-05` 的 `expect_assertions` 由 7 项扩到 **8 项**（+AH9）。
+
+### 六、签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-013 | **APPROVE** | R-39 覆盖 3/4 → **4/4**；守的形态是「编译过但行为静默退化」，非预防性 |
+| SEC | SEC-013 | **APPROVE** | 收紧方向；不削弱任何既有检查；`attemptSession(` 是 R-36/R-38 可验证性的前提 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。

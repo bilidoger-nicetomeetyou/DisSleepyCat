@@ -1,7 +1,7 @@
-package com.example.dissleepycat.server.session
+package com.example.dissleepycat.core.session
 
-import com.example.dissleepycat.server.framework.Err
-import com.example.dissleepycat.server.framework.HandshakeRejected
+import com.example.dissleepycat.core.framework.Err
+import com.example.dissleepycat.core.framework.HandshakeRejected
 
 /**
  * 会话状态机 —— PROJECT-002 交付物 D2。
@@ -226,7 +226,7 @@ class SessionStateMachine(
  * 迟早有人会漏掉中间某步（例如跳过 `SESSION_NEGOTIATING`）。
  */
 class SessionCoordinator(
-    private val handshakeEngine: com.example.dissleepycat.server.framework.HandshakeEngine,
+    private val handshakeEngine: com.example.dissleepycat.core.framework.HandshakeEngine,
     private val trustExpired: (String) -> Boolean = { false },
 ) {
 
@@ -236,7 +236,7 @@ class SessionCoordinator(
      * 握手失败**不产生**任何状态：会话不存在，而不是处于某种"半建立"状态。
      */
     fun establish(
-        request: com.example.dissleepycat.server.framework.HandshakeRequest,
+        request: com.example.dissleepycat.core.framework.HandshakeRequest,
         tlsExporter: ByteArray,
     ): EstablishedSession {
         val response = handshakeEngine.handshake(request, tlsExporter)
@@ -268,7 +268,7 @@ class SessionCoordinator(
 /** 已建立的会话。 */
 class EstablishedSession(
     val machine: SessionStateMachine,
-    val handshakeResponse: com.example.dissleepycat.server.framework.HandshakeResponse,
+    val handshakeResponse: com.example.dissleepycat.core.framework.HandshakeResponse,
 ) {
     val sessionId: String get() = machine.sessionId
     val channelBinding: ByteArray get() = handshakeResponse.channelBinding

@@ -340,7 +340,7 @@ class AccountStateMachineTest {
     fun testConsistentWithDryRun() {
         // 干跑解析出的账户，在注册协调器中应得到 PROVISIONAL（8a 语义）
         val dry = EndToEndDryRun(
-            serverIdentity = com.example.dissleepycat.server.identity.DeviceIdentity
+            serverIdentity = com.example.dissleepycat.core.identity.DeviceIdentity
                 .createSoftwareIdentity(),
             nodeId = "dsn:registration000000000abcd",
             frameworkKey = FixtureLoader.K_TEST_NON_PRODUCTION,

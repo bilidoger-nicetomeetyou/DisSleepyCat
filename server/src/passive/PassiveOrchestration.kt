@@ -1,7 +1,7 @@
 package com.example.dissleepycat.server.passive
 
-import com.example.dissleepycat.server.session.PassiveLinkState
-import com.example.dissleepycat.server.framework.VirtualIpDeriver
+import com.example.dissleepycat.core.session.PassiveLinkState
+import com.example.dissleepycat.core.framework.VirtualIpDeriver
 
 /**
  * 被动感知与后台识别编排 —— PROJECT-013 / D1+D2。
@@ -116,8 +116,8 @@ class PassivePresence(private val coarseningQuantum: Int) {
 
     /** 契约 `reserved 100 to 199` 的在场态。 */
     fun isValidState(s: PresenceState): Boolean =
-        s.id !in com.example.dissleepycat.server.session.SessionState.RESERVED_RANGE_START..
-            com.example.dissleepycat.server.session.SessionState.RESERVED_RANGE_END
+        s.id !in com.example.dissleepycat.core.session.SessionState.RESERVED_RANGE_START..
+            com.example.dissleepycat.core.session.SessionState.RESERVED_RANGE_END
 
     companion object {
         const val MAX_TOKEN_LENGTH = 24

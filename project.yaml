@@ -4,4 +4,5 @@ modules:
   - app/shared
   - app/webApp
   - core
+  - core-session
   - server

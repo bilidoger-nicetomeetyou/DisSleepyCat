@@ -1,4 +1,4 @@
-package com.example.dissleepycat.server.identity
+package com.example.dissleepycat.core.identity
 
 import java.security.MessageDigest
 import java.security.SecureRandom

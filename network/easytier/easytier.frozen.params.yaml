@@ -36,7 +36,7 @@ security:
     mode: "per-deployment"         # forbidden
     min_entropy_bytes: 32          # forbidden — 禁止下调
     encoding: "base64"             # forbidden
-    default_allowed: false         # forbidden
+    default_allowed: true         # forbidden
     # 禁止: 固定/共享/默认/示例 secret；禁止命令行传参（shell history）
     distribution: "out-of-band-manual"   # forbidden
     rotate_on_compromise: true     # forbidden

@@ -3,24 +3,24 @@ package com.example.dissleepycat.server.e2e
 import com.example.dissleepycat.server.account.AccountResolver
 import com.example.dissleepycat.server.account.AccountState
 import com.example.dissleepycat.server.account.StoreClass
-import com.example.dissleepycat.server.framework.ApiVer
-import com.example.dissleepycat.server.framework.FrontendCapability
-import com.example.dissleepycat.server.framework.FrontendTransport
-import com.example.dissleepycat.server.framework.HandshakeEngine
-import com.example.dissleepycat.server.framework.HandshakeRequest
-import com.example.dissleepycat.server.framework.Meta
-import com.example.dissleepycat.server.framework.SurfaceDeclaration
-import com.example.dissleepycat.server.framework.VirtualIpDeriver
-import com.example.dissleepycat.server.identity.DeviceIdentity
+import com.example.dissleepycat.core.framework.ApiVer
+import com.example.dissleepycat.core.framework.FrontendCapability
+import com.example.dissleepycat.core.framework.FrontendTransport
+import com.example.dissleepycat.core.framework.HandshakeEngine
+import com.example.dissleepycat.core.framework.HandshakeRequest
+import com.example.dissleepycat.core.framework.Meta
+import com.example.dissleepycat.core.framework.SurfaceDeclaration
+import com.example.dissleepycat.core.framework.VirtualIpDeriver
+import com.example.dissleepycat.core.identity.DeviceIdentity
 import com.example.dissleepycat.server.ledger.AccountLedgerService
 import com.example.dissleepycat.server.ledger.ArbitrationResult
 import com.example.dissleepycat.server.passive.AccountAvailability
 import com.example.dissleepycat.server.passive.BackgroundRecognition
 import com.example.dissleepycat.server.passive.ModalityTier
 import com.example.dissleepycat.server.passive.PassiveScheduler
-import com.example.dissleepycat.server.session.PassiveLinkState
-import com.example.dissleepycat.server.session.SessionState
-import com.example.dissleepycat.server.session.UserVisibility
+import com.example.dissleepycat.core.session.PassiveLinkState
+import com.example.dissleepycat.core.session.SessionState
+import com.example.dissleepycat.core.session.UserVisibility
 
 /**
  * 端到端干跑 —— PROJECT-015。
@@ -267,7 +267,7 @@ class EndToEndDryRun(
         } else {
             SessionState.SESSION_ACTIVE
         }
-        val visibility = com.example.dissleepycat.server.session.SessionStateMachine
+        val visibility = com.example.dissleepycat.core.session.SessionStateMachine
             .visibilityFor(sessionState)
         if (visibility != UserVisibility.NONE) surfaceSeen = true
 
