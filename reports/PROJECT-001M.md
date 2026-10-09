@@ -327,7 +327,7 @@ framework/freeze/freeze.lock                         3 条哈希更新
 | 001L（无闭包） | ❌ `ConnectException` —— `~/.m2` 空 + 两个 Google 主机同被阻断 |
 | 001M（只烤 Maven） | ❌ `:androidApp:installPlatformAndroid` `Connection refused` —— **第二个依赖** |
 | 001M（Maven + platforms/build-tools） | ❌ `installPlatformTools` 拒绝 | ③ SDK 工具链 |
-| 001M（+ platform-tools + cmdline-tools） | **确认中** | — |
+| 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1/2 全过（291/291、54/0）；Android 阶段进行中 | 第 4 轮 |
 
 ---
 

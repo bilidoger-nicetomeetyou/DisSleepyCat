@@ -123,13 +123,13 @@ RUN set -eux; \
 | 阶段 3/4 R-10 fixture 预言机 | 待确认 |
 | 阶段 4/4 Kotlin 交叉验证 | 待确认 |
 
-### 5.2 演进过程（三次容器实测，每次都推进一层）
+### 5.2 演进过程（四次容器实测，每次推进一层）
 
 | 镜像 | 结果 | 根因 |
 |---|---|---|
 | 001L（无闭包） | Android 阶段失败：`ConnectException` | `~/.m2` 空 + 两个 Google 主机同被阻断 |
 | 001M（Maven + platforms/build-tools） | Android 阶段失败：`:androidApp:installPlatformTools` `Connection refused` | **第三个外部依赖**：`platform-tools` / `cmdline-tools` |
-| 001M（+ platform-tools + cmdline-tools） | **确认中** | — |
+| 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1/2 全过，Android 阶段进行中（容器运行约 25 分钟后仍在解析 627 坐标闭包） | 见 §5.3 |
 
 **这是本项目「环境自洽化」的典型形态**：每次修一个来源，就暴露出下一个。
 三轮容器实测分别命中 `maven.google.com` 解析、`installPlatformAndroid`、
