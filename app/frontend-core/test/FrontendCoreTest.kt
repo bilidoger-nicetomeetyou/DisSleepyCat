@@ -12,6 +12,7 @@ import com.example.dissleepycat.frontend.IndicatorPolicy
 import com.example.dissleepycat.frontend.PassiveLinkState
 import com.example.dissleepycat.frontend.PermissionSequencer
 import com.example.dissleepycat.frontend.QualityGate
+import com.example.dissleepycat.frontend.ServiceCommand
 import com.example.dissleepycat.frontend.SurfaceKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -721,5 +722,119 @@ class CapturePolicyTest {
         assertTrue(all.all { it.startsWith("android.permission.FOREGROUND_SERVICE") },
             "requiredFor 只涉及 FOREGROUND_SERVICE_* 前缀，实际=$all")
         assertEquals(all.distinct().sorted(), all.sorted(), "顺序稳定且无重复")
+    }
+
+    // ---------------------------------------------------------------- 服务桥接
+    // PROJECT-001L（交付 D）：前台服务启停决策。
+    //
+    // 这一组测试守的是 PROJECT-001K 发现的缺口：ForegroundHostService
+    // **没有任何调用方**，因此「权限齐备时服务真的启动」无法在任何环境验证。
+    // 现在把决策放进 frontend-core，桥接层只执行、不判断。
+
+    /**
+     * 穷尽 6 态 × 2 种当前运行状态，共 12 格。
+     *
+     * 逐格比对而不是抽几个例子：这个表一旦写错，症状是"服务不该起的时候起了"
+     * 或"该停的时候不停"，两者在真机上都不易复现。
+     */
+    @Test
+    fun testServiceCommandIsExhaustiveAndIdempotent() {
+        val expected = mapOf(
+            HostSessionState.UNKNOWN to ServiceCommand.NONE,
+            HostSessionState.NEGOTIATING to ServiceCommand.START,
+            HostSessionState.ACTIVE to ServiceCommand.START,
+            HostSessionState.DEGRADED to ServiceCommand.START,
+            HostSessionState.DRAINING to ServiceCommand.START,
+            HostSessionState.CLOSED to ServiceCommand.NONE,
+        )
+        for (state in HostSessionState.entries) {
+            val running = false
+            assertEquals(expected[state], HostPolicy.serviceCommand(state, running),
+                "未运行时 $state -> ${expected[state]}")
+            // 已在运行：需要停止的状态给 STOP，其余给 NONE（不得重复启动）
+            if (expected[state] == ServiceCommand.START) {
+                assertEquals(ServiceCommand.NONE, HostPolicy.serviceCommand(state, true),
+                    "已运行时 $state 不该再 START（幂等）")
+            } else {
+                assertEquals(ServiceCommand.STOP, HostPolicy.serviceCommand(state, true),
+                    "已运行时 $state 应 STOP")
+            }
+        }
+    }
+
+    /** UNKNOWN 与 CLOSED 是仅有的两个"不常驻"状态 —— 与 requiresForegroundService 同源。 */
+    @Test
+    fun testServiceCommandSourceOfTruthIsRequiresForegroundService() {
+        for (state in HostSessionState.entries) {
+            val shouldRun = HostPolicy.requiresForegroundService(state)
+            val cmd = HostPolicy.serviceCommand(state, running = false)
+            assertEquals(
+                if (shouldRun) ServiceCommand.START else ServiceCommand.NONE,
+                cmd,
+                "$state：serviceCommand 必须由 requiresForegroundService 唯一决定",
+            )
+        }
+    }
+
+    /**
+     * **不允许绕过 requiresForegroundService**。
+     *
+     * 这条是约束 28 的机械化：桥接层若自作主张按别的规则启停，
+     * 这里会因为 serviceCommand 与 requiresForegroundService 不一致而失败。
+     */
+    @Test
+    fun testNoStateCanForceStartWhenRequiresForegroundServiceIsFalse() {
+        for (state in HostSessionState.entries) {
+            if (HostPolicy.requiresForegroundService(state)) continue
+            assertEquals(
+                ServiceCommand.NONE,
+                HostPolicy.serviceCommand(state, running = false),
+                "$state 不允许产生 START",
+            )
+        }
+    }
+
+    /**
+     * 降级态必须保持常驻 —— 契约 `framework.proto:234`
+     * 「网络劣化但仍可用：管道进入降级」。
+     * 降级退居后台会让"仍在后台继续"变成假话。
+     */
+    @Test
+    fun testDegradedKeepsForegroundServiceAlive() {
+        assertEquals(
+            ServiceCommand.START,
+            HostPolicy.serviceCommand(HostSessionState.DEGRADED, running = false),
+        )
+        assertEquals(
+            ServiceCommand.NONE,
+            HostPolicy.serviceCommand(HostSessionState.DEGRADED, running = true),
+            "降级态已在运行时不得重复启动",
+        )
+    }
+
+    /**
+     * 幂等性：反复 sync 同一状态不得产生额外动作。
+     *
+     * 桥接会被会话状态变更高频调用；若命令不幂等，
+     * 真机上会看到服务反复重启（通知闪断）。
+     */
+    @Test
+    fun testRepeatedSyncOfSameStateProducesNoFurtherCommands() {
+        var running = false
+        var commands = 0
+        for (state in listOf(
+            HostSessionState.UNKNOWN,
+            HostSessionState.NEGOTIATING,
+            HostSessionState.ACTIVE,
+            HostSessionState.ACTIVE,   // 重复
+            HostSessionState.DEGRADED,
+        )) {
+            when (HostPolicy.serviceCommand(state, running)) {
+                ServiceCommand.START -> { running = true; commands++ }
+                ServiceCommand.STOP -> { running = false; commands++ }
+                ServiceCommand.NONE -> {}
+            }
+        }
+        assertEquals(1, commands, "5 次 sync 只应产生 1 次 START，实际=$commands")
     }
 }

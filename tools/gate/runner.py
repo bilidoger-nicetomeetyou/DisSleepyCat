@@ -62,11 +62,35 @@ class Result:
 # --- 工具 -----------------------------------------------------------------
 
 def rel_files(pattern: str) -> list[pathlib.Path]:
-    """按 glob 展开相对仓库根的文件列表（支持 ** 与排除 ! 前缀）。"""
+    """按 glob 展开相对仓库根的文件列表（支持 ** 与排除 ! 前缀）。
+
+    ## 为什么末尾要补一次 `/**/*`（PROJECT-001L / F-2）
+
+    `pathlib.Path.glob()` 对**末位 `**`** 的语义在 Python 3.13 变了：
+
+      3.13 之前：`ROOT.glob("app/**")` 只返回**目录**
+      3.13 起  ：同一表达式**也包含文件**
+
+    后果不是"少查几个文件"，而是**规则的 `files` 作用域整体为空**：
+    Python 3.11 上 `app/**` 命中 0 个文件，7 个门禁的规则全部空转。
+    宿主（3.14）与 Debian bookworm 自带 Python（3.11）因此给出**两套结果**。
+
+    显式追加 `ROOT.glob(pattern + "/*")` 后，两个版本得到**同一个集合**：
+
+      - 在 ≥3.13 上，第一次查询已包含全部文件，第二次是**子集**，并集不变
+      - 在 <3.13 上，第二次查询恰好补上第一次漏掉的文件
+
+    这不是"扩大扫描范围"让门禁更严 —— 它只是让门禁的覆盖范围
+    **不再随 Python 版本漂移**（R-22 的同族失效）。
+    等价性由 tools/gate/verify-glob-fix.py 逐 pattern 机械验证。
+    """
     if pattern.startswith("!"):
         return []
     if any(ch in pattern for ch in "*?["):
-        return [p for p in ROOT.glob(pattern) if p.is_file()]
+        files = {p for p in ROOT.glob(pattern) if p.is_file()}
+        if pattern.endswith("/**"):
+            files |= {p for p in ROOT.glob(pattern + "/*") if p.is_file()}
+        return sorted(files)
     p = ROOT / pattern
     return [p] if p.is_file() else []
 

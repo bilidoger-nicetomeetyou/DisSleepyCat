@@ -52,6 +52,17 @@ class DisSleepyCatApplication : Application() {
     var wiringOk: Boolean = false
         private set
 
+    /**
+     * 会话状态 → 前台服务启停 的桥接 —— PROJECT-001L。
+     *
+     * 在此之前 `onSessionStateChanged` / `onPassiveLinkChanged`
+     * **没有任何调用方**，`hostSessionState` 恒为 `UNKNOWN`，
+     * 前台服务于是永不启动（`requiresForegroundService(UNKNOWN)` 恒 false）。
+     * 现在这两个 setter 会把状态喂给桥接，服务随状态启停。
+     */
+    @Volatile
+    private var bridge: HostSessionBridge? = null
+
     override fun onCreate() {
         super.onCreate()
         // 说明：不使用 BuildConfig.DEBUG 做行为分支。
@@ -65,14 +76,39 @@ class DisSleepyCatApplication : Application() {
                 )
             }
             .isSuccess
+
+        // 桥接必须在任何状态变更**之前**就位，否则第一次 sync 会漏掉。
+        // 放在 onCreate 而不是懒加载：状态可能在 Application 构造完成前
+        // 就被别的组件写入，懒初始化会在那种顺序下丢掉第一次变更。
+        bridge = HostSessionBridge(this)
+
+        // 以当前状态（此刻恒为 UNKNOWN）首次同步。
+        //
+        // UNKNOWN -> serviceCommand = NONE，因此这里**不会**启动服务。
+        // 它的作用是建立"桥接已就位"这个事实；真正的启动发生在
+        // PROJECT-002 把真实会话状态喂进来之后。
+        //
+        // ⚠ 这不是占位假状态，也不是为了让测试"看起来在工作"而伪造 ACTIVE：
+        //   UNKNOWN 是进程启动时的**真实**状态，服务因此不启动是正确行为。
+        bridge?.sync(hostSessionState, passiveLinkState)
     }
 
+    /**
+     * 会话状态变更 —— 本方法是 PROJECT-002 的**唯一入口**。
+     *
+     * @param next 新的会话状态。本方法不校验它从哪来：状态只能来自
+     *   服务端的 `EvaluateRequirement`，前端不产生状态。
+     */
     fun onSessionStateChanged(next: HostSessionState) {
         hostSessionState = next
+        bridge?.sync(next, passiveLinkState)
     }
 
     fun onPassiveLinkChanged(next: PassiveLinkState) {
         passiveLinkState = next
+        // 前台服务启停**不看** passive 状态（见 HostSessionBridge.sync 的说明），
+        // 但必须同步一次，让 bridge.lastState 与日志反映最新情况。
+        bridge?.sync(hostSessionState, next)
     }
 
     companion object {

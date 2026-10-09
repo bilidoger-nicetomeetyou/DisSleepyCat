@@ -17,18 +17,25 @@
 #     避免有人后续加入 `if: always()` 之类的软化）
 #
 # 阶段（由 ci-entry.sh 实现，平台侧不需要知道细节）：
-#   1/4 门禁全量                       274 条断言
-#   2/4 注入式自检                     13 项（证明门禁真的会 fail）
-#   3/4 R-10 fixture 预言机（Python）  35 条断言
-#   4/4 R-10 独立实现交叉验证（Kotlin）46 个测试
+#   1/4 门禁全量                        290 条断言 / 12 组 PASS
+#   2/4 注入式自检                      策略级 53 + 逐规则矩阵 290/290
+#   3/4 R-10 fixture 预言机（Python）   35 条断言
+#   4/4 R-10 独立实现交叉验证（Kotlin） server 193 + frontend-core 57
+#   4/4 Android 外壳编译（R-31）        ./kotlin build -m androidApp
 #
 # ⚠ R-30：阶段 4 需要 JVM + ./kotlin（首次执行会下载 Kotlin 工具链）。
 #   自托管 runner 镜像**必须**预置 JDK，否则 ci-entry.sh 以 exit 2 失败。
 #   这是设计上的 fail-closed —— 宁可全红，也不跳过 R-10 唯一的跨语言防线。
-#   区分两种 exit 2：
-#     - "门禁坏了"（断言失败）-> exit 1
-#     - "环境没配好"（缺工具链）-> exit 2
-#   二者症状相同（job 红），但根因不同，排查时先看日志首行。
+#   区分三种退出码：
+#     - "门禁坏了"（断言失败 / 外壳编译不过）        -> exit 1
+#     - "环境没配好"（缺工具链 / 本地 Maven 仓库为空）-> exit 1 或 2
+#   二者症状相同（job 红），但根因不同，排查时先看首行日志。
+#
+# ⚠ R-31（PROJECT-001K/L）：Android 外壳编译需要 runner 能解析 Android 构件。
+#   当前形态是 mavenLocal（~/.m2/repository 由 tools/ci/fetch-google-maven.py
+#   从**可达的** dl.google.com 预取）。镜像里该仓库**为空**，
+#   因此容器内该步骤会失败 —— 这是已知的 runner 前置条件缺口，
+#   见 framework/docs/PROJECT-001L/03-gates-timeout.md。
 
 name: gates
 
@@ -54,7 +61,19 @@ jobs:
     name: 门禁（含注入自检 + 跨语言交叉验证）
     # 自托管 runner + 冻结镜像标签 dsf-gates（见 R-30 文档）
     runs-on: [self-hosted, linux, dsf-gates]
-    timeout-minutes: 45
+    # 45 -> 90：PROJECT-001K 在阶段 4 增加 `./kotlin build -m androidApp`。
+    #
+    # 依据是实测数据，不是拍脑袋：
+    #   宿主（缓存已热，含 Android 编译）          3m03s
+    #   容器（每次全新，含 Kotlin/JDK 自举下载）   14m35s   <- 未含 Android
+    #   容器（全新 + Android 编译尝试）            17m30s   <- Android 约 3min 后失败
+    # 真实 CI 首跑要额外付：Kotlin Toolchain + JDK 25 自举下载、
+    # Android 依赖解析（amd64/arm64 构件从本地 Maven 仓库取）。
+    # 取 90 分钟 = 实测最坏值的约 5 倍余量。
+    #
+    # ⚠ 为什么不能反过来调小：超时在 CI 上与"门禁失败"是同一种红色。
+    #   一个总是被超时杀掉的 job 会训练人忽略红灯 —— 比慢更糟。
+    timeout-minutes: 90
 
     steps:
       - name: 检出
@@ -62,6 +81,25 @@ jobs:
         with:
           # freeze.lock 校验与审计需要完整历史
           fetch-depth: 0
+
+      - name: Android 构件闭包可用性（诊断，不设门禁）
+        # 只报告、不阻断：阻断由 ci-entry.sh 的 Android 步骤负责。
+        # 单独拆一步的意义是 —— 让"为什么 Android 步骤红了"在日志里
+        # 第一眼就能看到，而不是埋在几千行依赖解析日志中。
+        #
+        # 背景：R-31 闭环依赖本地 Maven 仓库（mavenLocal）。若 runner 的
+        # ~/.m2/repository 为空且 maven.google.com 不可达，Android 步骤
+        # 必然失败 —— 那是 runner 环境问题，不是代码问题（PROJECT-001L
+        # 在容器内实测到该失败）。
+        run: |
+          echo "== Android 构件闭包 =="
+          n=$(find "${HOME}/.m2/repository" -name '*.pom' 2>/dev/null | wc -l)
+          echo "本地 Maven 坐标数: $n"
+          if [ "$n" -eq 0 ]; then
+            echo "::warning::本地 Maven 仓库为空。Android 外壳编译需要" \
+              "mavenLocal 或可达的 dl.google.com；否则 ci-entry.sh 的" \
+              "Android 步骤会失败（这是 runner 配置问题，不是代码问题）。"
+          fi
 
       - name: 报告工具链版本
         # 版本漂移是 R-22。日志里必须能看到实际用的版本，否则事后无法复核。
@@ -71,6 +109,7 @@ jobs:
           echo "buf:    $($DSC_BUF --version)"
           echo "java:   $(java -version 2>&1 | head -1)"
           echo "runner: $(uname -a)"
+          echo "python: $(python3 --version 2>&1)"
 
       - name: 门禁
         env:
@@ -78,6 +117,13 @@ jobs:
           DSC_PROTOC: /opt/dsf-tools/bin/protoc
           DSC_BUF: /opt/dsf-tools/buf
           DSC_KOTLIN: ./kotlin
+          # Android 编译需要 JDK 的 hosts 覆盖把不可达的 Google Maven
+          # 快速失败，否则每个构件都要等一次 connect 超时。
+          # 该文件由容器入口 /opt/dsf-tools/prepare-net.sh 生成。
+          #
+          # ⚠ 必须在 **job 步骤** 里显式设置：runner 的每个 step 是
+          #   新进程，不继承容器入口的环境变量（PROJECT-001K 实测踩到）。
+          JAVA_TOOL_OPTIONS: -Djdk.net.hosts.file=/etc/hosts
         # contract：禁止 allow-failure / continue-on-error / || true
         run: tools/gate/ci-entry.sh --with-self
 

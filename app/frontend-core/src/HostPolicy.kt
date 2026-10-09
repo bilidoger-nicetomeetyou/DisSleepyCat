@@ -94,6 +94,27 @@ enum class SurfaceKind {
 }
 
 /**
+ * 前台服务命令 —— [HostPolicy.serviceCommand] 的产出。
+ *
+ * **不是** [HostDecision.Action] 的重复：后者描述管道该做什么
+ * （建通道 / 采集 / 排空），本枚举只描述**宿主进程是否该常驻前台**。
+ * 二者关注的不是同一件事，合并会让"管道降级"与"进程退居后台"纠缠不清。
+ *
+ * `NONE` 是显式取值而不是缺省：它让"当前已处于目标状态"成为可判定的结果，
+ * 而不是"命令为空"这种需要靠约定区分的形态。
+ */
+enum class ServiceCommand {
+    /** 应启动前台服务（尚未运行）。 */
+    START,
+
+    /** 应停止前台服务（正在运行）。 */
+    STOP,
+
+    /** 已处于目标状态，无需动作。 */
+    NONE,
+}
+
+/**
  * 宿主策略 —— 把「哪些状态可以显示什么」固化成可测决策。
  *
  * ## 核心不变量：DEGRADED 必须 NONE
@@ -118,6 +139,44 @@ object HostPolicy {
     /** 该状态是否允许开启采集会话。降级**允许**（管道继续）。 */
     fun allowsCapture(state: HostSessionState): Boolean =
         state == HostSessionState.ACTIVE || state == HostSessionState.DEGRADED
+
+    /**
+     * 前台服务应当处于什么状态 —— 桥接层**唯一**可依据的入口。
+     *
+     * ## 为什么要有这个函数（PROJECT-001L / R-36）
+     *
+     * PROJECT-001K 发现 `ForegroundHostService` **没有任何调用方**：
+     * `hostSessionState` 恒为 `UNKNOWN` → `requiresForegroundService` 恒 false
+     * → 服务即使被启动也立即自停。于是「权限齐备时服务真的启动」
+     * 这一项**在任何环境下都无法验证** —— 不是设备问题，是缺桥接。
+     *
+     * 但这个函数**不是**新增业务规则，它只是把已有的
+     * [requiresForegroundService] 与「当前是否已在跑」组合成
+     * 一个**幂等命令**，使：
+     *
+     *   1. 桥接层不需要自己判断该不该启停 —— 它只执行命令，
+     *      因此**不可能绕过** [requiresForegroundService]；
+     *   2. 「不要重复启动」「不要重复停止」成为可纯 JVM 测试的决策，
+     *      而不是散落在 androidApp 里的 runCatching；
+     *   3. 会话层（PROJECT-002）实现后，只需把真实 state 喂进来，
+     *      **这里一个字都不用改**。
+     *
+     * ## 刻意不做的事
+     *
+     * - **不实现任何会话层逻辑**：不建立通道、不协商、不判降级。
+     *   state 从哪来属于 PROJECT-002 的领域。
+     * - **不看 [PassiveLinkState]**：[HostDecision.decide] 已经基于它决策，
+     *   前台服务的启停只取决于会话状态本身。这里再引入 passive
+     *   会出现两个 oracle 对同一件事给出不同答案（PROJECT-001I 的教训）。
+     */
+    fun serviceCommand(
+        state: HostSessionState,
+        running: Boolean,
+    ): ServiceCommand = when {
+        requiresForegroundService(state) && !running -> ServiceCommand.START
+        !requiresForegroundService(state) && running -> ServiceCommand.STOP
+        else -> ServiceCommand.NONE
+    }
 
     /** 该状态是否需要前台服务常驻。 */
     fun requiresForegroundService(state: HostSessionState): Boolean =
