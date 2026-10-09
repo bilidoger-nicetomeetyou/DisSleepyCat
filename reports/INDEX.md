@@ -19,6 +19,7 @@
 | [PROJECT-001H.md](PROJECT-001H.md) | PROJECT-001H | ARCH | 完成 | 2026-10-08 | **技术债清理与门禁加固：发现并修复 17 条假门禁（历时 7 阶段从未执行，指向不存在路径）、逐规则注入矩阵 287/287、执行器 7 处 fail-closed 守卫、DECISION-006 §6 落地（G05-060）、修好即抓出契约拼写缺陷、有效断言 268→287** |
 | [PROJECT-001I.md](PROJECT-001I.md) | PROJECT-001I | ARCH | 完成 | 2026-10-08 | **剩余工程债闭环：R-36 androidApp 委托（单 oracle 2 条新规则 + 改造前负向验证）、R-37 结构化输出（4 类掏空全部机械可检 + 逐脚本等价证明，5/10 部分闭环）、G11-140 扩到 checks/** + runner.py（三层 + 每层对照组）、pairwise 静态 0 对 + 动态 289/289；R-21 第 8 类（工具并发污染）实测并收口；新增 R-38** |
 | [PROJECT-001J.md](PROJECT-001J.md) | PROJECT-001J | ARCH | 完成 | 2026-10-08 | **R-37 全量闭环（11/11 掏空可检 + 10 脚本 × 30 场景等价证明）、R-38 真实权限实现（checkSelfPermission + GRANTED/DENIED 语义）、修复 PROJECT-001I 误删的 2 个生产函数（文件曾无法编译）、R-31 精确定位为 SNI 级封锁且工具覆盖机制无效、G05-072 AH1-AH6 结构守卫；新增 R-39** |
+| [PROJECT-001N.md](PROJECT-001N.md) | PROJECT-001N | ARCH | 主体闭环 | 2026-10-10 | **会话核心下沉与容器自洽收口：`core-session` 新模块承载 server/src/{session,framework,identity}（1143 行，全 20 处 diff 只是 package 改名，零逻辑改动，server 193/193 原样通过）；amper 0.13.0 **无源码集逃生口**（三种布局都在 compileWasmJs 报 unresolved reference 'java'）→ 改独立模块；`SessionCoordinator` 现在**真的调用冻结相变表**；`server/module.yaml` 补 `mavenLocal` → **容器 `ci-entry.sh --with-self` EXIT=0，宿主与容器首次结论一致**；CR-014 AH9 覆盖 DisSleepyCatApplication.kt，R-39 覆盖 3/4→**4/4**，5 个注入用例全命中（其中 ③ 第一版未命中：`if (false) x = …` 子串仍匹配 → 锚定行首）；★ 严重事故：在注入运行期间 `git add -A` 把 G04 变异写进**冻结文件**，三处门禁分别抓到，已还原；R-21 增至 12 类；`hostSessionState` 仍未非 UNKNOWN（缺 node_id 上游）** |
 | [PROJECT-001M.md](PROJECT-001M.md) | PROJECT-001M | ARCH | 部分闭环 | 2026-10-09 | **会话集成与 CI 自洽化：新增 SessionCoordinator 以真实用户操作（进程启动）触发会话建立，真机日志可观测（状态保持 UNKNOWN、原因精确、0 崩溃）；★ 真机抓到自引入崩溃（占位 IP 撞冻结的网段检查）；发现 androidApp **无法**依赖 //server（ktor jar 撞车）而 frontend-core 只有词汇没有相变表 -> 在 androidApp 重写相变就是第二个 oracle；★ Android 闭包烤镜像发现**有两个外部依赖不是一个**（Maven + SDK 平台）；CR-013 落地 G11-150 + AH7 + AH8，双签 + freeze.lock 刷新，门禁 291/291；负向验证两次抓到假守卫** |
 | [PROJECT-001L.md](PROJECT-001L.md) | PROJECT-001L | ARCH | 部分闭环 | 2026-10-09 | **阻塞闭环与待决裁决：F-1 正式追认（不开 CR-013，SEC 签署缺口如实登记）；F-2 修复 glob 版本依赖 —— 宿主 3.14 上 47 个 pattern **零差异**，Python 3.11 命中 85→**455** 个文件（此前门禁有 81% 范围是盲的）；gates.yml timeout 45→**90**（三组实测数据）并加 Android 构件闭包诊断步骤；★ 发现 CI **无法**构建 Android（~/.m2 为空 + dl.google.com 同被阻断 → 三个来源全断）；补上 ForegroundHostService 调用方（ServiceCommand + HostSessionBridge，frontend-core 52→**57** 测试，真机日志可观测 UNKNOWN→NONE）；★ 修好后暴露出更深阻塞：**无任何合法调用方能产生非 UNKNOWN 的会话状态**（四条候选方案全否决），归 PROJECT-002；采购需求文档化（2 Pixel + 2 国产）** |
 | [PROJECT-001K.md](PROJECT-001K.md) | PROJECT-001K | ARCH | 主体闭环 | 2026-10-09 | **本地镜像与 CI 容器闭环：国内 Maven 镜像 3/4 家 14/14（三家字节互证）；R-31 堵点重新定位为 maven.google.com TCP 封锁 + ampler 硬编码（dl.google.com 其实可达）；★ R-31 闭环 —— 首次真编译抓到 11 个从未暴露的外壳缺陷（serviceType 是 String 却 .toIntArray()；App(...) 对 shared 根本不可见）；APK 45 MB 装上 OnePlus 5T 运行不崩溃；docker runner 跑通 ci-entry.sh --with-self exit 0；阶段 4 接入 androidApp 编译并验证；抓到自检脚本删入库文件并报成功的缺陷；R-21 增至 11 类** |
@@ -51,6 +52,7 @@
 | 2026-10-08 | PROJECT-001E：新增 PROJECT-001E / 008a / 002 共 3 份；覆盖更新 017 / 006 / 005 / LEGAL-R07；135 测试 / 31 条风险 / 新增模块 `app/frontend-core` |
 | 2026-10-08 | **PROJECT-001F：新增 PROJECT-001F / 015 / 013 / 011 / 009 / GIT-001 共 6 份；DECISION-006/007；CR-008；门禁 274→284；注入自检 13→24；freeze.lock 54→57；git 首次提交** |
 | 2026-10-08 | PROJECT-001G / 001H / 001I / 001J：有效断言 268→**290**；逐规则注入矩阵 **290/290**；策略级注入 24→**53**；CR-009..CR-012；新增 R-34..R-39 |
+| 2026-10-10 | **PROJECT-001N：core-session 承载会话核心（1143 行零逻辑改动）+ server/webApp 补 mavenLocal → **容器 ci-entry.sh --with-self EXIT=0**（宿主与容器首次一致）；CR-014 AH9 落地，R-39 覆盖 4/4，断言 291→292；R-21 增至 12 类（注入运行期间提交把变异写进冻结文件）；hostSessionState 仍未非 UNKNOWN** |
 | 2026-10-09 | **PROJECT-001M：SessionCoordinator 触发会话建立（真机可观测）+ Android 闭包烤镜像（Maven 627 坐标 + SDK 平台，2.15→6.83 GB）+ CR-013（G11-150/AH7/AH8，双签、freeze.lock 刷新、门禁 291/291、frontend-core 58 测试）** |
 | 2026-10-09 | **PROJECT-001L：F-1 追认（不开 CR-013）+ F-2 修复（glob 47 pattern 零差异 / 3.11 从 85→455）+ gates.yml timeout 45→90 + 服务桥接（frontend-core 52→57 测试）+ 采购需求；新增「无合法触发源」阻塞归 PROJECT-002；freeze.lock 仍 57 条** |
 | 2026-10-09 | **PROJECT-001K：新增 PROJECT-001K + 7 份配套文档 + 2 个探测脚本 + `tools/ci/`；门禁在容器内同结果（290/290/245/54）；修掉自检脚本删除入库文件的破坏性缺陷；R-31 闭环（APK 45 MB，抓 11 个外壳缺陷）；阶段 4 接入 Android 编译；R-21 累计 11 类；freeze.lock 仍 57 条** |
@@ -61,11 +63,11 @@
 |---|---|
 | 契约 | 12 个 / 234 message / 81 rpc / 12 service |
 | 缺席即契约 | 104 项 / 11 个 service |
-| 门禁 | 12 组 / **291 条断言** / **12/12 PASS**（CR-013 后，宿主与容器一致）|
-| 注入自检 | **策略级 53 + 逐规则矩阵 291/291**（全部被捕获）|
+| 门禁 | 12 组 / **292 条断言** / **12/12 PASS**（CR-013/014 后；宿主与容器首次结论一致）|
+| 注入自检 | **策略级 53 + 逐规则矩阵 291/291**（全部被捕获；宿主与容器一致）|
 | 检查脚本专项负向验证 | **15/15**（L0 白名单 8 + 文案库 7） |
-| Kotlin 测试 | **251/251**（`server` 193 + `frontend-core` 58） |
-| CI 入口 | **4 阶段** fail-closed（…+ **Android 外壳编译**）；宿主 **exit 0 / 9m38s**；容器阶段 1–3 **全过**（12/12、291/291、54/0、27 断言）；Android 构件闭包已烤入（Maven **691** 坐标 + SDK 平台/工具链/许可证，镜像 2.15→**8.19 GB**）；`timeout-minutes` **90** |
+| Kotlin 测试 | **251/251**（`server` 193 + `frontend-core` 58；宿主与容器一致） |
+| CI 入口 | **4 阶段** fail-closed（…+ **Android 外壳编译**）；宿主 **exit 0 / 9m38s**；**容器 exit 0**（首次与宿主一致）；闭包含 Maven **691** 坐标 + SDK 平台/工具链/许可证，镜像 2.15→**8.19 GB**；`timeout-minutes` **90** |
 | 状态棘轮 | 2 组：R-10 `MITIGATED` / R-07 `false`（**未被越权翻转**） |
 | R-10 | 35 断言（Python）+ **27 语义断言 / 9 拒绝用例**（Kotlin），差异为空 |
 | freeze.lock | **57 条目**（54 → 57：+L0 白名单 +2 文案库） |
@@ -75,7 +77,7 @@
 | 冻结面 | F-01…F-21 |
 | 风险 | **33 条**（R-34..R-39 由 001H..001J 陆续登记；**R-21 累计 11 类**；001K 未新增编号） |
 | 任务卡 | PROJECT-002..017 —（同前） **002/006/007/008a/009/010/011/013/014/015/017 已完成**；016 依赖真机 |
-| git | **18 commits** / **~303 文件** / 泄漏命中 **0** |
+| git | **19 commits** / **~306 文件** / 泄漏命中 **0** |
 | 模块 | 6 个 |
 
 ## 未闭环事项（跨报告汇总）
@@ -92,7 +94,7 @@
 | ~~R-31 Android 编译~~ | ✅ **已闭环** | ARCH | 堵点是 `maven.google.com` **TCP 封锁**（6 个 anycast IP 全失败）+ ampler **硬编码该地址**；可达的是 `dl.google.com`。授权给的 `repositories` URL 方案**实测无效** → 改 `mavenLocal` + 从 Google 端点预取约 600 坐标。**exit 0 / APK 45 MB / 装上真机运行不崩溃**。代价：首次真编译抓到 **11 个从未暴露的缺陷** |
 | **R-36 真机验证** | **OPEN（001L：② 已修，③ 新增）** | PROJECT-002 + 采购 | ① API 29 上 `preflightFor` 短路 → API 34 分支物理不可达，需 **API ≥34 + StrongBox** 设备（采购已文档化）；② ✅ **已修**：`HostSessionBridge` 已接线，真机日志可见 `sync state=UNKNOWN -> NONE`；③ ❌ **新识别**：**无任何合法调用方能产生非 `UNKNOWN` 的会话状态**（四条候选方案全否决：两条违反约束 8、一条违反约束 28、一条安全不可接受）→ 归 **PROJECT-002** |
 | **R-38 真机验证** | **OPEN（部分）** | PROJECT-002 + 采购 | ✅ `checkSelfPermission` 真机实测：授予/撤销后 `granted` 翻转，证明不是恒空集合；✅ `ServiceCommand` 决策由 **57 个 frontend-core JVM 测试**逐态锁定；❌ 「服务真的启动」同 R-36 ③ 缺触发源。API 29 上平台不认识 `FOREGROUND_SERVICE_*` 子类型权限 → 恒 DENIED，**属预期非缺陷** |
-| **R-39 脚本化编辑** | **OPEN（001K 子形态 + 001M 假守卫）** | ARCH | ① 001K：`self-test.sh` 硬编码宿主路径 → 备份失败仍删入库文件（已修）；② **001M：AH7 两版「假守卫」** —— 第一版 grep 标识符（`sync()` 实参仍匹配）、第二版 grep 类型名（KDoc 的 `[HostPolicy.serviceCommand]` 仍匹配）；均已收紧。AH1 覆盖 **1/4 → 3/4**（`DisSleepyCatApplication.kt` 仍未覆盖） |
+| **R-39 脚本化编辑** | **OPEN（覆盖 4/4）** | ARCH | ① 001K：`self-test.sh` 硬编码宿主路径 → 备份失败仍删入库文件（已修）；② **001M：AH7 两版「假守卫」** —— 第一版 grep 标识符（`sync()` 实参仍匹配）、第二版 grep 类型名（KDoc 的 `[HostPolicy.serviceCommand]` 仍匹配）；均已收紧。AH 覆盖 **1/4 → 4/4**（001N 的 AH9 + CR-014；注入 ③ 又抓到「`if (false) x = …`」子串仍匹配 → 锚定行首） |
 | **★ F-2 门禁覆盖范围依赖 Python 版本** | **未修，待授权** | ARCH | `tools/gate/runner.py:69` 用 `Path.glob()`；**Python 3.13 改了末位 `**` 语义**：宿主 3.14 命中 43 文件，Debian 3.11 命中 **0** → **7 个门禁的规则作用域整体为空**（靠 R-21 fail-closed 守卫报 FAIL 而非静默通过）。最小修法已验证在宿主上是**严格 no-op** |
 | **★ CI 镜像须 Python ≥ 3.13** | 已通过镜像基线缓解 | ARCH | `tools/ci/Dockerfile` 基镜像改为 `python:3.13-slim-bookworm`；**F-2 本身未修** |
 | **PROJECT-003 attestation / TEE 密钥** | SKIPPED（无硬件） | PROJECT-003 | 降级路径类型层面禁止账户级签名 |
@@ -151,6 +153,7 @@ reports/
 ├── PROJECT-001K.md           ★ 本地镜像与 CI 容器闭环（★ R-31 闭环；R-36/R-38 部分）
 ├── PROJECT-001L.md           ★ 阻塞闭环与待决裁决（F-1 追认 / F-2 修复 / timeout 90 / 服务桥接）
 ├── PROJECT-001M.md           ★ 会话集成与 CI 自洽化（触发会话建立 + CI 闭包 + CR-013）
+├── PROJECT-001N.md           ★ 会话核心下沉 + 容器 EXIT=0 + CR-014（R-39 覆盖 4/4）
 ├── PROJECT-002.md            框架握手与会话层（拒绝优先 + 6 态相变表）
 ├── PROJECT-003.md            安全核心（防重放 / 身份 / 密封 / 写授权）
 ├── PROJECT-004.md            EasyTier 资源准备（SKIPPED + 2 secret 已生成）
@@ -183,6 +186,16 @@ framework/docs/PROJECT-001J/04-gate-delta.md            门禁增量
 framework/docs/PROJECT-001J/05-risk-and-gates.md        风险与门禁刷新
 framework/docs/PROJECT-001J/baseline-scripts.txt        改造等价性基线（30 场景）
 tools/gate/checks/android-host-invariants.sh            Android 宿主结构与权限不变量
+
+--- PROJECT-001N 配套文档 ---
+framework/docs/PROJECT-001N/01-session-core-sink.md   会话核心下沉（1143 行零逻辑改动）+ 提交事故
+framework/docs/PROJECT-001N/02-container-stage4-fix.md 容器阶段 4 修复（server mavenLocal）-> 容器 EXIT=0
+framework/docs/PROJECT-001N/03-ah9.md                 CR-014 AH9（R-39 覆盖 4/4）
+framework/docs/PROJECT-001N/04-timeout-note.md         gates.yml timeout 注释依据 3m03s->9m38s
+framework/docs/PROJECT-001N/05-intermittent.md         间歇性 288/291：未复现、未定位
+framework/docs/PROJECT-001N/06-gate-delta.md           门禁扩展（292 断言）
+framework/docs/PROJECT-001N/07-risk-and-gates.md       R-21 增至 12 类 / 覆盖 4/4
+core-session/module.yaml                              会话核心模块（jvm + android，不含 wasmJs）
 
 --- PROJECT-001M 配套文档 ---
 framework/docs/PROJECT-001M/01-session-integration.md   PROJECT-002B：SessionCoordinator + 触发路径 + 真机
