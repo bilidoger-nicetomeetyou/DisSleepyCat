@@ -48,18 +48,3 @@ logs/
 .env
 .env.*
 local.properties
-# --- Android 构建闭包的构建输入（PROJECT-001M）----------------------------
-#
-# 这两个 tarball 是 `docker build` 的**输入**，由 Dockerfile 单独 COPY 到
-# /opt/dsf-tools/ 后解压。它们**不是仓库内容**，不该复制进 /opt/dsc。
-#
-# 为什么必须排除：`.gitignore` 对 Docker 无效（Docker 只读 .dockerignore）。
-# 不排除时仓库副本里会多出 875 MB 二进制，而 GATE-04 的密钥材料扫描 glob
-# 是 `tools/**` —— 每次都要把这 875 MB 当文本读一遍。
-#
-# PROJECT-001M 第 5 轮实测：G04-001/002/009 的基线评估因此超过
-# injection-matrix.py 的 600 s 子进程超时，被 kill 后**无任何输出**，
-# 于是被判成「变异前就 FAIL」（BASELINE_FAIL），注入矩阵 288/291。
-# 症状与真因相隔两层：门禁报的是"规则坏了"，
-# 实际是"构建输入混进了仓库副本"。
-tools/ci/vendor/
