@@ -133,7 +133,7 @@ RUN set -eux; \
 | 001M（Maven + platforms/build-tools） | Android 阶段失败：`:androidApp:installPlatformTools` `Connection refused` | **第三个外部依赖**：`platform-tools` / `cmdline-tools` |
 | 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1–3 全过；Android 阶段失败在 `:androidApp:resolveDependenciesAndroid` | **缺 5 个 androidTest 变体坐标**（见 §5.3） |
 | 001M（+ 5 个 androidTest 坐标，691 坐标） | 注入矩阵 291/291、54/0；Android 失败在 SDK 许可证 | 第 6 轮 |
-| 001M（+ licenses/，第 7 轮） | **验证中** | — |
+| 001M（+ licenses/，第 7 轮） | 阶段 1–3 全过（12/12、291/291、54/0、R-10 27 断言）；阶段 4 `kotlin test -m server` **停滞**（40 min 无日志推进、无缓存写入） | 见 §5.7 |
 
 **这是本项目「环境自洽化」的典型形态**：每次修一个来源，就暴露出下一个。
 三轮容器实测分别命中 `maven.google.com` 解析、`installPlatformAndroid`、
@@ -220,6 +220,46 @@ ERROR: Some licenses have not been accepted in the Android SDK:
 缺了它 AGP 直接拒绝工作 —— 与前三个不同，这个不是"去 Google 取"，
 而是"根本没问过用户同意"。
 
-### 5.6 第 7 轮
+### 5.6 第 7 轮：许可证修好了，但阶段 4 停滞
 
-补齐 `licenses/`（8 KB）后重新烤镜像，容器验证中。
+补齐 `licenses/`（8 KB）后，**阶段 1–3 全部通过**：
+
+```
+阶段 1/4 门禁全量            ALL GATES PASS（12/12，失败 0）
+阶段 2/4 注入式自检          矩阵 291/291；自检 pass=54 fail=0
+阶段 3/4 R-10 fixture 预言机  27 条语义断言全部通过
+```
+
+说明：**Android SDK 侧（`installPlatformAndroid` / `installPlatformTools` /
+许可证）已全部自洽** —— 这是本报告四轮攻坚的目标部分。
+
+但阶段 4 的 `./kotlin test -m server` **停滞**：
+
+```
+amper_... 4470-1_test/debug.log   停在 00:53.348 :server:resolveDependenciesJvmTest
+.m2.cache 最近 5 分钟新增文件      0
+持续 40 分钟无任何推进
+```
+
+**根因**：`server/module.yaml` **未声明 `repositories: [mavenLocal]`**：
+
+```yaml
+dependencies:
+  - //core
+  - $ktor.server.core
+  - $ktor.server.netty
+  - $libs.logback.classic
+```
+
+而 `androidApp` / `app/shared` 都声明了。于是 `server` 的依赖
+（ktor / logback / kotlinx）只能从 `repo1.maven.org` + `maven.google.com` 来，
+前者可达但慢，后者被 `/etc/hosts` 阻断。
+宿主能过是因为它有 amper 自己的 `~/.cache/JetBrains/Kotlin/.m2.cache`
+（600+ 文件，早前网络可用时取的）。
+
+**这与 B3 的判据是同一条**：验收必须是「容器能过」。
+当前 androidApp 能过（声明了 mavenLocal），server 不能过（没声明）。
+
+### 5.7 未定位的间歇性回归
+
+见 §5.4 —— 同镜像两次跑出 291/291 与 288/291。

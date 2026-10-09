@@ -65,7 +65,7 @@
 | 注入自检 | **策略级 53 + 逐规则矩阵 291/291**（全部被捕获）|
 | 检查脚本专项负向验证 | **15/15**（L0 白名单 8 + 文案库 7） |
 | Kotlin 测试 | **251/251**（`server` 193 + `frontend-core` 58） |
-| CI 入口 | **4 阶段** fail-closed（…+ **Android 外壳编译**）；宿主 **exit 0 / 9m38s**；Android 构件闭包已烤入镜像（Maven 627 坐标 + SDK 平台，镜像 2.15→**6.83 GB**）；`timeout-minutes` **90** |
+| CI 入口 | **4 阶段** fail-closed（…+ **Android 外壳编译**）；宿主 **exit 0 / 9m38s**；容器阶段 1–3 **全过**（12/12、291/291、54/0、27 断言）；Android 构件闭包已烤入（Maven **691** 坐标 + SDK 平台/工具链/许可证，镜像 2.15→**8.19 GB**）；`timeout-minutes` **90** |
 | 状态棘轮 | 2 组：R-10 `MITIGATED` / R-07 `false`（**未被越权翻转**） |
 | R-10 | 35 断言（Python）+ **27 语义断言 / 9 拒绝用例**（Kotlin），差异为空 |
 | freeze.lock | **57 条目**（54 → 57：+L0 白名单 +2 文案库） |
@@ -75,7 +75,7 @@
 | 冻结面 | F-01…F-21 |
 | 风险 | **33 条**（R-34..R-39 由 001H..001J 陆续登记；**R-21 累计 11 类**；001K 未新增编号） |
 | 任务卡 | PROJECT-002..017 —（同前） **002/006/007/008a/009/010/011/013/014/015/017 已完成**；016 依赖真机 |
-| git | **14 commits** / **~301 文件** / 泄漏命中 **0** |
+| git | **18 commits** / **~303 文件** / 泄漏命中 **0** |
 | 模块 | 6 个 |
 
 ## 未闭环事项（跨报告汇总）
@@ -186,7 +186,7 @@ tools/gate/checks/android-host-invariants.sh            Android 宿主结构与�
 
 --- PROJECT-001M 配套文档 ---
 framework/docs/PROJECT-001M/01-session-integration.md   PROJECT-002B：SessionCoordinator + 触发路径 + 真机
-framework/docs/PROJECT-001M/02-ci-android-closure.md    Android 闭包烤镜像（两个外部依赖）
+framework/docs/PROJECT-001M/02-ci-android-closure.md    Android 闭包烤镜像（四个外部依赖 + 阶段4停滞）
 framework/docs/PROJECT-001M/03-cr-013.md                CR-013：G11-150 + AH7 + AH8 + 双签
 framework/docs/PROJECT-001M/04-gate-delta.md             门禁扩展（291 断言）
 framework/docs/PROJECT-001M/05-risk-and-gates.md         风险与门禁刷新

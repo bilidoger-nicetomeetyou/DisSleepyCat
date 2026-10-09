@@ -329,7 +329,14 @@ framework/freeze/freeze.lock                         3 条哈希更新
 | 001M（Maven + platforms/build-tools） | ❌ `installPlatformTools` 拒绝 | ③ SDK 工具链 |
 | 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1–3 全过；Android 失败在 `resolveDependenciesAndroid` | 第 4 轮：缺 5 个 androidTest 坐标 |
 | 001M（+ 5 个 androidTest 坐标） | 291/291、54/0；Android 失败在 SDK 许可证 | 第 6 轮 |
-| 001M（+ licenses/ 8 KB） | **第 7 轮验证中** | — |
+| 001M（+ licenses/ 8 KB） | 阶段 1–3 全过（12/12、291/291、54/0、R-10 27 断言）；阶段 4 `kotlin test -m server` **停滞** | 第 7 轮 |
+
+**第 7 轮结论**：Android SDK 侧（`installPlatformAndroid` /
+`installPlatformTools` / 许可证）**已全部自洽** —— 这是本报告四轮攻坚的目标。
+剩余阻塞是 ⑤：`server/module.yaml` **未声明** `repositories: [mavenLocal]`
+（而 `androidApp` / `app/shared` 都声明了），于是它的 ktor 依赖只能从
+`repo1.maven.org`（慢）+ `maven.google.com`（被阻断）来，容器里遂停滞。
+宿主能过是因为有 amper 自己的 `~/.cache/JetBrains/Kotlin/.m2.cache`。
 
 ---
 
