@@ -189,7 +189,7 @@ $ adb logcat -d | grep -E "HostSessionBridge|DisSleepyCatApp"
 
 | 包 | 内容 | 大小 |
 |---|---|---|
-| `vendor/android-m2.tar.gz` | 627 坐标 + 校验和 | **275 MB** |
+| `vendor/android-m2.tar.gz` | **691** 坐标 + 校验和 | **326 MB** |
 | `vendor/android-sdk.tar.gz` | platforms + build-tools + platform-tools + cmdline-tools | **523 MB** |
 
 镜像 2.15 GB → **6.83 GB**（`docker images` 口径；实际新增层约 1.90 GB）。
@@ -327,7 +327,8 @@ framework/freeze/freeze.lock                         3 条哈希更新
 | 001L（无闭包） | ❌ `ConnectException` —— `~/.m2` 空 + 两个 Google 主机同被阻断 |
 | 001M（只烤 Maven） | ❌ `:androidApp:installPlatformAndroid` `Connection refused` —— **第二个依赖** |
 | 001M（Maven + platforms/build-tools） | ❌ `installPlatformTools` 拒绝 | ③ SDK 工具链 |
-| 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1/2 全过（291/291、54/0）；Android 阶段进行中 | 第 4 轮 |
+| 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1–3 全过；Android 失败在 `resolveDependenciesAndroid` | 第 4 轮：缺 5 个 androidTest 坐标 |
+| 001M（+ 5 个 androidTest 坐标，691 坐标） | **第 5 轮验证中** | — |
 
 ---
 

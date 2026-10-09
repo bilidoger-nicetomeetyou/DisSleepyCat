@@ -78,6 +78,13 @@ tools/ci/prefetch-android.sh --force
 ⚠ 反过来也重要：**宿主闭包变了而镜像没重烤**，CI 会失败在
 「本地能编译、容器不能」—— 且症状看起来像代码问题。
 
+PROJECT-001M 第 4 轮实测到这一条：宿主 `./kotlin build -m androidApp`
+成功，容器却缺 5 个 **androidTest 变体**坐标
+（`ui-tooling` 系列 + `window-core-android`）。
+原因是宿主上 amper 自己的 `~/.cache/JetBrains/Kotlin/.m2.cache`
+早已有它们，而容器只有 `~/.m2/repository`。
+⇒ **判据是「容器能过」，不是「宿主能过」。**
+
 ---
 
 ## 3. 网络要求

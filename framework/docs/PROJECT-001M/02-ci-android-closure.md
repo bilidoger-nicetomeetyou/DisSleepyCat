@@ -21,6 +21,8 @@ tools/ci/prefetch-android.sh --force
 | `android-m2.tar.gz` | `.pom` / `.module` / `.aar` / `.jar` / `.klib` + 四种校验和 | **275 MB** |
 | `android-sdk.tar.gz` | `platforms/` + `build-tools/` + `platform-tools/` + `cmdline-tools/`（4 个 `android.jar`） | **523 MB** |
 
+Maven 闭包坐标数：**627 → 691**（第 4 轮补齐 5 个 androidTest 变体坐标）。
+
 打 tarball 而不是 `COPY` 目录：600+ 小文件直接 COPY 会产生大量层元数据、
 且构建上下文要逐个哈希；单文件则**上下文中一个、镜像中一层、解压一次**。
 
@@ -129,7 +131,8 @@ RUN set -eux; \
 |---|---|---|
 | 001L（无闭包） | Android 阶段失败：`ConnectException` | `~/.m2` 空 + 两个 Google 主机同被阻断 |
 | 001M（Maven + platforms/build-tools） | Android 阶段失败：`:androidApp:installPlatformTools` `Connection refused` | **第三个外部依赖**：`platform-tools` / `cmdline-tools` |
-| 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1/2 全过，Android 阶段进行中（容器运行约 25 分钟后仍在解析 627 坐标闭包） | 见 §5.3 |
+| 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1–3 全过；Android 阶段失败在 `:androidApp:resolveDependenciesAndroid` | **缺 5 个 androidTest 变体坐标**（见 §5.3） |
+| 001M（+ 5 个 androidTest 坐标，691 坐标） | **第 5 轮验证中** | — |
 
 **这是本项目「环境自洽化」的典型形态**：每次修一个来源，就暴露出下一个。
 三轮容器实测分别命中 `maven.google.com` 解析、`installPlatformAndroid`、
@@ -148,3 +151,34 @@ RUN set -eux; \
    全数烤入（366 MB）换取确定性；若在意体积，可在有干净宿主的环境实测后裁剪。
 2. **未压缩 SDK tarball 的重复内容** —— `platforms/` 各版本间可能有大量相同文件。
 3. **未验证最终容器门禁全绿**（见 §5）。
+
+### 5.3 第 4 轮：SDK 修好了，Maven 又缺 5 个
+
+第 3 轮补上 `platform-tools` / `cmdline-tools` 后，构建**越过了**
+`installPlatformAndroid` / `installPlatformTools`，前进到
+`:androidApp:resolveDependenciesAndroid`，然后失败：
+
+```
+androidx.compose.foundation:foundation:1.12.1
+androidx.compose.ui:ui-tooling:1.12.1
+androidx.compose.ui:ui-tooling-data:1.12.1
+androidx.compose.ui:ui-tooling-preview:1.12.1
+androidx.window:window-core-android:1.5.0
+```
+
+**为什么宿主不报而容器报**：宿主上 amper 自己的
+`~/.cache/JetBrains/Kotlin/.m2.cache` 早已有这 5 个坐标
+（早前网络可用时取的），所以即使 `~/.m2/repository` 没有也能解析成功；
+容器是干净环境，**只有** `~/.m2/repository`（经 `module.yaml` 的 `mavenLocal`）。
+
+这正是 README §2.5 记录的反方向风险：
+「宿主闭包变了而镜像没重烤，CI 会失败在『本地能编译、容器不能』，
+且症状看起来像代码问题」。
+
+这 5 个属于 **androidTest 变体**（`resolveDependenciesAndroidTest`），
+由 `app/shared` 的 `dependencies@android: [$compose.uiTooling]` 传递而来。
+宿主 `./kotlin build -m androidApp` 只跑主变体，故它们从未被要求过。
+
+### 5.4 第 5 轮
+
+补齐 691 坐标 + 691 焦构建回归通过后，重新烤镜像并跑第 5 轮容器验证。
