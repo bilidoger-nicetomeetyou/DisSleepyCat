@@ -92,7 +92,13 @@ mv "$TMP/android-m2.tar.gz" "$OUT"
 #   build-tools/     <- installBuildTools
 #   platform-tools/  <- installPlatformTools      （adb）
 #   cmdline-tools/   <- installCmdlineTools       （sdkmanager）
+#   licenses/        <- 许可证（否则构建直接拒绝，见下）
 # 少任何一个，对应的安装任务就会去 dl.google.com 取 —— 而它同被阻断。
+#
+# licenses/ 是第 4 个：PROJECT-001M 第 6 轮实测，前四个都补齐后构建直接报
+#   ERROR: Some licenses have not been accepted in the Android SDK:
+#     android-sdk-license (required by: [build-tools;37.0.0, …])
+# 它只有几十 KB，但缺了就让 AGP 拒绝工作。
 #
 # 不整个 SDK：宿主有 14 GB（system-images 11 G + emulator 863 M + sources 689 M）。
 # 这四个目录合计约 1.1 GB，是编译与打包实际用到的。
@@ -100,7 +106,7 @@ SDK="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"
 SDK_OUT="$VENDOR/android-sdk.tar.gz"
 if [[ -d "$SDK/platforms" ]]; then
   echo "== 2/2 Android SDK 平台 =="
-  tar -czf "$TMP/android-sdk.tar.gz" -C "$SDK" platforms build-tools platform-tools cmdline-tools 2>/dev/null
+  tar -czf "$TMP/android-sdk.tar.gz" -C "$SDK" platforms build-tools platform-tools cmdline-tools licenses 2>/dev/null
   mv "$TMP/android-sdk.tar.gz" "$SDK_OUT"
 else
   echo "WARN: 未找到 $SDK/platforms —— Android SDK 平台不会进镜像。" >&2

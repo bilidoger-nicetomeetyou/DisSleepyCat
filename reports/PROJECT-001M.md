@@ -28,7 +28,7 @@ Task ':androidApp:installPlatformAndroid' failed:
     java.net.ConnectException: Connection refused
 ```
 
-Android 构建有**三个**外部依赖，不是一个：
+Android 构建有**四个**外部依赖，不是一个：
 
 | # | 依赖 | 来源 |
 |---|---|---|
@@ -328,7 +328,8 @@ framework/freeze/freeze.lock                         3 条哈希更新
 | 001M（只烤 Maven） | ❌ `:androidApp:installPlatformAndroid` `Connection refused` —— **第二个依赖** |
 | 001M（Maven + platforms/build-tools） | ❌ `installPlatformTools` 拒绝 | ③ SDK 工具链 |
 | 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1–3 全过；Android 失败在 `resolveDependenciesAndroid` | 第 4 轮：缺 5 个 androidTest 坐标 |
-| 001M（+ 5 个 androidTest 坐标，691 坐标） | **第 5 轮验证中** | — |
+| 001M（+ 5 个 androidTest 坐标） | 291/291、54/0；Android 失败在 SDK 许可证 | 第 6 轮 |
+| 001M（+ licenses/ 8 KB） | **第 7 轮验证中** | — |
 
 ---
 

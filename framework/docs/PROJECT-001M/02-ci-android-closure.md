@@ -106,7 +106,7 @@ RUN set -eux; \
 
 `tools/ci/README.md` 新增 §2.5「Android 构建闭包」，记录：
 
-- 两个外部依赖的表格与各自阻断后果
+- 四个外部依赖的表格与各自阻断后果
 - 生成命令与产物体积
 - fail-closed 自校验规则
 - **何时必须重新生成**（依赖变更 / SDK level 变更 / 版本升级）
@@ -132,7 +132,8 @@ RUN set -eux; \
 | 001L（无闭包） | Android 阶段失败：`ConnectException` | `~/.m2` 空 + 两个 Google 主机同被阻断 |
 | 001M（Maven + platforms/build-tools） | Android 阶段失败：`:androidApp:installPlatformTools` `Connection refused` | **第三个外部依赖**：`platform-tools` / `cmdline-tools` |
 | 001M（+ platform-tools + cmdline-tools，523 MB） | 阶段 1–3 全过；Android 阶段失败在 `:androidApp:resolveDependenciesAndroid` | **缺 5 个 androidTest 变体坐标**（见 §5.3） |
-| 001M（+ 5 个 androidTest 坐标，691 坐标） | **第 5 轮验证中** | — |
+| 001M（+ 5 个 androidTest 坐标，691 坐标） | 注入矩阵 291/291、54/0；Android 失败在 SDK 许可证 | 第 6 轮 |
+| 001M（+ licenses/，第 7 轮） | **验证中** | — |
 
 **这是本项目「环境自洽化」的典型形态**：每次修一个来源，就暴露出下一个。
 三轮容器实测分别命中 `maven.google.com` 解析、`installPlatformAndroid`、
@@ -179,6 +180,46 @@ androidx.window:window-core-android:1.5.0
 由 `app/shared` 的 `dependencies@android: [$compose.uiTooling]` 传递而来。
 宿主 `./kotlin build -m androidApp` 只跑主变体，故它们从未被要求过。
 
-### 5.4 第 5 轮
+### 5.4 第 5 轮：间歇性 288/291（同镜像下一次过、一次不过）
 
-补齐 691 坐标 + 691 焦构建回归通过后，重新烤镜像并跑第 5 轮容器验证。
+第 5 轮容器实测报注入矩阵 **288/291**，G04-001/002/009 三条
+`BASELINE_FAIL`，detail 字段**为空**。用**同一个镜像**跑第 6 轮，
+得到 **291/291、54/0**。
+
+⇒ 该失败是**间歇性**的，不是确定性回归。
+
+一个被实测**否证**的假设必须记下来，因为它看起来很像根因：
+
+> 假设：`tools/ci/vendor/` 里的 875 MB tarball 被 COPY 进 `/opt/dsc`
+> （`.gitignore` 对 Docker 无效），GATE-04 的 glob 是 `tools/**`，
+> 每次把这 875 MB 当文本读，超过 600 s 子进程超时 → 被 kill → 无输出
+> → 被判 `BASELINE_FAIL`。
+
+**否证**：在含 vendor 的容器里实测 `runner.py --gate GATE-04`
+全量只要 **34 s**（limit 600 s）。且按该假设给 `.dockerignore` 加
+`tools/ci/vendor/*` 会让 Dockerfile 的 protoc/buf/gradle 显式 COPY 失败 ——
+修法本身 breaking，也是它不对的信号。
+
+已还原 `.dockerignore`。**288/291 仍是一个未定位的间歇性回归**，
+登记为未做项；下次复现时应先取 `detail` 的**完整**内容
+（当前只截了 200 字符，而它为空，说明 `eval_rule` 拿到的是
+「非零退出码 + 空 stdout/stderr」—— 更像子进程被信号杀掉而非超时异常）。
+
+### 5.5 第 6 轮：SDK 许可证
+
+第 5 轮补齐 691 坐标后（其中 5 个是 androidTest 变体，见 5.3），
+构建前进到 AGP 阶段，然后报：
+
+```
+ERROR: Some licenses have not been accepted in the Android SDK:
+   android-sdk-license (required by: [build-tools;37.0.0, cmdline-tools;latest,
+   platform-tools, platforms;android-37.0])
+```
+
+宿主 SDK 有 `licenses/android-sdk-license`（**8 KB**），未被烤入。
+缺了它 AGP 直接拒绝工作 —— 与前三个不同，这个不是"去 Google 取"，
+而是"根本没问过用户同意"。
+
+### 5.6 第 7 轮
+
+补齐 `licenses/`（8 KB）后重新烤镜像，容器验证中。
