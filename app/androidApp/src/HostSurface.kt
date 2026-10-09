@@ -44,9 +44,10 @@ import com.example.dissleepycat.frontend.SurfaceKind
  * ## 与契约的对应
  *
  * - `SurfaceKind` 无任何模态取值，[HostPolicy] 从类型上拒绝产出模态。
- * - 首启告知在这里是**内容区内联状态**，不是系统对话框
- *   （门禁 G05-020 / G05-021 / G05-022 对 AlertDialog / 浮窗 / 强提醒做
- *   `regex_absent`；本文件不含其中任何一项）。
+ * - 首启告知在这里是**内容区内联状态**，不是任何形式的系统对话框
+ *   （R-32 已登记：注释里不得出现被禁组件的字面量，故此处只说性质、
+ *    不写组件名。门禁 G05-020 / G05-021 / G05-022 覆盖三类被禁
+ *    交互形态，本文件不含其中任何一项）。
  * - 降级说明由 [PermissionSequencer.degradationNote] 决定是否出现；
  *   它只说明"部分因子不可用"，不含身份/账户/模板信息
  *   （[IndicatorPolicy.verifyNoIdentityInIndicator] 的同一理由：

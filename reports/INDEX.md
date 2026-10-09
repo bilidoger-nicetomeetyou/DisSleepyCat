@@ -19,7 +19,7 @@
 | [PROJECT-001H.md](PROJECT-001H.md) | PROJECT-001H | ARCH | 完成 | 2026-10-08 | **技术债清理与门禁加固：发现并修复 17 条假门禁（历时 7 阶段从未执行，指向不存在路径）、逐规则注入矩阵 287/287、执行器 7 处 fail-closed 守卫、DECISION-006 §6 落地（G05-060）、修好即抓出契约拼写缺陷、有效断言 268→287** |
 | [PROJECT-001I.md](PROJECT-001I.md) | PROJECT-001I | ARCH | 完成 | 2026-10-08 | **剩余工程债闭环：R-36 androidApp 委托（单 oracle 2 条新规则 + 改造前负向验证）、R-37 结构化输出（4 类掏空全部机械可检 + 逐脚本等价证明，5/10 部分闭环）、G11-140 扩到 checks/** + runner.py（三层 + 每层对照组）、pairwise 静态 0 对 + 动态 289/289；R-21 第 8 类（工具并发污染）实测并收口；新增 R-38** |
 | [PROJECT-001J.md](PROJECT-001J.md) | PROJECT-001J | ARCH | 完成 | 2026-10-08 | **R-37 全量闭环（11/11 掏空可检 + 10 脚本 × 30 场景等价证明）、R-38 真实权限实现（checkSelfPermission + GRANTED/DENIED 语义）、修复 PROJECT-001I 误删的 2 个生产函数（文件曾无法编译）、R-31 精确定位为 SNI 级封锁且工具覆盖机制无效、G05-072 AH1-AH6 结构守卫；新增 R-39** |
-| [PROJECT-001K.md](PROJECT-001K.md) | PROJECT-001K | ARCH | 部分闭环 | 2026-10-09 | **本地镜像与 CI 容器闭环：国内 Maven 镜像 3/4 家 14/14 覆盖（字节互证）；R-31 堵点重新定位为 maven.google.com TCP 封锁 + ampler 硬编码（dl.google.com 其实可达）→ 预取 483 坐标；真机 OnePlus 5T API 29 **物理上测不了 R-36**；docker runner 跑通 ci-entry.sh --with-self exit 0（290 断言/290 注入/245 测试）；抓到自检脚本删入库文件并报成功的缺陷；R-21 增至 11 类** |
+| [PROJECT-001K.md](PROJECT-001K.md) | PROJECT-001K | ARCH | 主体闭环 | 2026-10-09 | **本地镜像与 CI 容器闭环：国内 Maven 镜像 3/4 家 14/14（三家字节互证）；R-31 堵点重新定位为 maven.google.com TCP 封锁 + ampler 硬编码（dl.google.com 其实可达）；★ R-31 闭环 —— 首次真编译抓到 11 个从未暴露的外壳缺陷（serviceType 是 String 却 .toIntArray()；App(...) 对 shared 根本不可见）；APK 45 MB 装上 OnePlus 5T 运行不崩溃；docker runner 跑通 ci-entry.sh --with-self exit 0；阶段 4 接入 androidApp 编译并验证；抓到自检脚本删入库文件并报成功的缺陷；R-21 增至 11 类** |
 | [PROJECT-002.md](PROJECT-002.md) | PROJECT-002 | SERVER | 完成 | 2026-10-08 | 框架握手与会话层：拒绝优先握手、版本窗口、能力保留区间、SessionState 6 态冻结相变表、确定性虚拟 IP 推导；34 项测试 |
 | [PROJECT-003.md](PROJECT-003.md) | PROJECT-003 | SEC | 部分完成（7/8） | 2026-10-08 v2.0 | 安全核心：node_id 派生、防重放三件套、通道绑定、SealedBlob 两级信封、WriteAuthorization；attestation/TEE 因无硬件 SKIPPED |
 | [PROJECT-004.md](PROJECT-004.md) | PROJECT-004 | NET | SKIPPED（硬件未就绪） | 2026-10-08 v2.0 | 资源清单：4 台 StrongBox 设备 + 对称 NAT + CGNAT；2 个独立 per-deployment secret 已生成（仓库外 0600） |
@@ -49,7 +49,7 @@
 | 2026-10-08 | PROJECT-001E：新增 PROJECT-001E / 008a / 002 共 3 份；覆盖更新 017 / 006 / 005 / LEGAL-R07；135 测试 / 31 条风险 / 新增模块 `app/frontend-core` |
 | 2026-10-08 | **PROJECT-001F：新增 PROJECT-001F / 015 / 013 / 011 / 009 / GIT-001 共 6 份；DECISION-006/007；CR-008；门禁 274→284；注入自检 13→24；freeze.lock 54→57；git 首次提交** |
 | 2026-10-08 | PROJECT-001G / 001H / 001I / 001J：有效断言 268→**290**；逐规则注入矩阵 **290/290**；策略级注入 24→**53**；CR-009..CR-012；新增 R-34..R-39 |
-| 2026-10-09 | **PROJECT-001K：新增 PROJECT-001K + 7 份配套文档 + 2 个探测脚本 + `tools/ci/`；门禁在容器内同结果（290/290/245/54）；修掉自检脚本删除入库文件的破坏性缺陷；R-21 累计 11 类；freeze.lock 仍 57 条（无冻结面变更）** |
+| 2026-10-09 | **PROJECT-001K：新增 PROJECT-001K + 7 份配套文档 + 2 个探测脚本 + `tools/ci/`；门禁在容器内同结果（290/290/245/54）；修掉自检脚本删除入库文件的破坏性缺陷；R-31 闭环（APK 45 MB，抓 11 个外壳缺陷）；阶段 4 接入 Android 编译；R-21 累计 11 类；freeze.lock 仍 57 条** |
 
 ## 关键数字（截至 PROJECT-001F）
 
@@ -61,7 +61,7 @@
 | 注入自检 | **策略级 53 + 逐规则矩阵 290/290**（全部被捕获）|
 | 检查脚本专项负向验证 | **15/15**（L0 白名单 8 + 文案库 7） |
 | Kotlin 测试 | **245/245**（`server` 193 + `frontend-core` 52） |
-| CI 入口 | **4 阶段** fail-closed（门禁 / 注入自检 / Python 预言机 / Kotlin × 2 模块）；容器内 **exit 0 / 14m35s**。第 5 步（androidApp 编译）按 E2 **暂不启用** |
+| CI 入口 | **4 阶段** fail-closed（门禁 / 注入自检 / Python 预言机 / Kotlin × 2 模块 / **Android 外壳编译**）；容器内 **exit 0 / 14m35s**，宿主含 Android 编译 **exit 0 / 3m11s** |
 | 状态棘轮 | 2 组：R-10 `MITIGATED` / R-07 `false`（**未被越权翻转**） |
 | R-10 | 35 断言（Python）+ **27 语义断言 / 9 拒绝用例**（Kotlin），差异为空 |
 | freeze.lock | **57 条目**（54 → 57：+L0 白名单 +2 文案库） |
@@ -71,7 +71,7 @@
 | 冻结面 | F-01…F-21 |
 | 风险 | **33 条**（R-34..R-39 由 001H..001J 陆续登记；**R-21 累计 11 类**；001K 未新增编号） |
 | 任务卡 | PROJECT-002..017 —（同前） **002/006/007/008a/009/010/011/013/014/015/017 已完成**；016 依赖真机 |
-| git | **11 commits** / **~292 文件** / 泄漏命中 **0**（001K: +23 文件 / +3067 行） |
+| git | **13 commits** / **~295 文件** / 泄漏命中 **0** |
 | 模块 | 6 个 |
 
 ## 未闭环事项（跨报告汇总）
@@ -82,13 +82,12 @@
 | **R-07 删除权** | **SUBMITTED，0/12 答复** | LEGAL-R07 | G11-102（`legal_input_received: false` 未动） |
 | **R-29 Shamir 未生产化** | OPEN | 生产化计划已登记，**未擅自实现** | G11-109 + 代码注释 + 8a 字段反射断言 |
 | **R-30 CI 阶段 4 需 JDK** | 已缓解（文档化） | 运维 | fail-closed exit 2 |
-| **R-31 CI 不覆盖 Android 编译** | OPEN（**阻塞点已精确定位**） | 需可访问 `dl.google.com` 的 runner | 官方 `repositories`/`resolve:false` 机制对该场景**无效**（5 次尝试 + 最小复现） |
 | **R-32 denylist 不区分注释/代码** | OPEN | 后续卡提醒 | 安全方向误报 |
 | **R-33 allowBackup 厂商迁移通道残余面** | **重申 OPEN** | DECISION-006 §4.2 | 三通道全排除 + `allowBackup=false` 双保险；由 `G05-060` + `backup-rules.sh` 机械化，**001K 未改动** |
 | **R-34 工具链静默降级** | **OPEN（001K 新增同族第 11 类）** | 后续卡 | 镜像缺 `bc` → 自检输出「`逐规则矩阵: 条`」**数字为空且退出码 0** |
-| **R-31 Android 编译** | **OPEN（001K 重新定位）** | ARCH | 堵点是 `maven.google.com` **TCP 封锁**（6 个 anycast IP 全失败）+ ampler **硬编码该地址**；可达的是 `dl.google.com`（HTTP 200）。授权给的 `repositories` URL 方案**实测无效**（声明后镜像命中 0 次）→ 改用 `repositories: [mavenLocal]` + 从 Google 端点预取 **483 个坐标**；**仍未产出 APK** |
-| **R-36 真机验证** | **OPEN（001K 新增硬约束）** | 采购 | 现有唯一物理设备 **OnePlus 5T / API 29**，而 `preflightFor` 在 `sdkInt < 34` **直接短路返回空** → API 34 降级分支**一行都不执行**，**物理上测不了**。需 **API ≥ 34 + StrongBox** 设备 |
-| **R-38 真机验证** | **OPEN** | 采购 | 同上。且 API 29 上平台**不认识** `FOREGROUND_SERVICE_CAMERA/_MICROPHONE/_CONNECTED_DEVICE` → `checkSelfPermission` 恒 DENIED，**属预期行为非实现缺陷** |
+| ~~R-31 Android 编译~~ | ✅ **已闭环** | ARCH | 堵点是 `maven.google.com` **TCP 封锁**（6 个 anycast IP 全失败）+ ampler **硬编码该地址**；可达的是 `dl.google.com`。授权给的 `repositories` URL 方案**实测无效** → 改 `mavenLocal` + 从 Google 端点预取约 600 坐标。**exit 0 / APK 45 MB / 装上真机运行不崩溃**。代价：首次真编译抓到 **11 个从未暴露的缺陷** |
+| **R-36 真机验证** | **OPEN（001K 双阻塞）** | ARCH + 采购 | ① **API 29 上 `preflightFor` 直接短路返回空** → API 34 降级分支一行都不执行，物理上测不了；② **`ForegroundHostService` 没有任何调用方**（`hostSessionState` 恒 UNKNOWN → `requiresForegroundService` 恒 false → 立即自停）→ 「权限齐备时服务真的启动」无法在任何环境验证。需 **API ≥ 34 + StrongBox** 设备 + 补启动路径 |
+| **R-38 真机验证** | **OPEN（部分）** | ARCH + 采购 | ✅ `checkSelfPermission` 真机实测：授予/撤销后设备侧 `granted` 翻转，证明不是恒空集合；❌ 「服务真的启动」同 R-36 ② 无法验证。且 API 29 上平台**不认识** `FOREGROUND_SERVICE_*` 子类型权限 → 恒 DENIED，**属预期非缺陷** |
 | **R-39 脚本化编辑** | **OPEN（001K 新增子形态）** | ARCH | 新增「**备份/恢复路径未经验证**」：`self-test.sh:224` 硬编码 `/tmp/opencode/der.bak` → 备份失败后仍 `rm -f` 掉**已入库**文件 → 永久消失 → 仍打印 `[ok]`。**已修**，但 AH1 仍只覆盖 `ForegroundHostService.kt` |
 | **★ F-2 门禁覆盖范围依赖 Python 版本** | **未修，待授权** | ARCH | `tools/gate/runner.py:69` 用 `Path.glob()`；**Python 3.13 改了末位 `**` 语义**：宿主 3.14 命中 43 文件，Debian 3.11 命中 **0** → **7 个门禁的规则作用域整体为空**（靠 R-21 fail-closed 守卫报 FAIL 而非静默通过）。最小修法已验证在宿主上是**严格 no-op** |
 | **★ CI 镜像须 Python ≥ 3.13** | 已通过镜像基线缓解 | ARCH | `tools/ci/Dockerfile` 基镜像改为 `python:3.13-slim-bookworm`；**F-2 本身未修** |
@@ -145,7 +144,7 @@ reports/
 ├── PROJECT-001H.md           17 条假门禁修复 + 逐规则矩阵 287/287
 ├── PROJECT-001I.md           R-36 委托 + R-37 掏空检测 + G11-140 三层
 ├── PROJECT-001J.md           R-37 闭环 11/11 + R-38 修复 + 修复 001I 生产缺陷
-├── PROJECT-001K.md           ★ 本地镜像与 CI 容器闭环（R-31/R-36/R-38 仍未闭环）
+├── PROJECT-001K.md           ★ 本地镜像与 CI 容器闭环（★ R-31 闭环；R-36/R-38 部分）
 ├── PROJECT-002.md            框架握手与会话层（拒绝优先 + 6 态相变表）
 ├── PROJECT-003.md            安全核心（防重放 / 身份 / 密封 / 写授权）
 ├── PROJECT-004.md            EasyTier 资源准备（SKIPPED + 2 secret 已生成）
@@ -181,10 +180,10 @@ tools/gate/checks/android-host-invariants.sh            Android 宿主结构与�
 
 --- PROJECT-001K 配套文档 ---
 framework/docs/PROJECT-001K/01-mirror-probe.md            国内 Maven 镜像探测（3/4 家 14/14 + 字节互证）
-framework/docs/PROJECT-001K/02-r31-local-build.md         R-31 编译：堵点重新定位 + 483 坐标预取
-framework/docs/PROJECT-001K/03-device-verification.md     真机：API 29 物理上测不了 R-36
+framework/docs/PROJECT-001K/02-r31-local-build.md         R-31 编译闭环：堵点重新定位 + 11 个外壳缺陷
+framework/docs/PROJECT-001K/03-device-verification.md     真机：APK 装 OnePlus 5T 不崩溃；API 29 测不了 R-36
 framework/docs/PROJECT-001K/04-docker-runner.md           docker runner（exit 0 / 2.15 GB / 14m35s）
-framework/docs/PROJECT-001K/05-ci-entry-delta.md          ci-entry 阶段 4（按 E2 暂不启用）
+framework/docs/PROJECT-001K/05-ci-entry-delta.md          ci-entry 阶段 4（已启用 + 验证 EXIT=0）
 framework/docs/PROJECT-001K/06-gate-delta.md              门禁增量（0 新规则 + F-1 已修 + F-2 待授权）
 framework/docs/PROJECT-001K/07-risk-and-gates.md          R-21 增至 11 类 / 门禁清单
 framework/docs/PROJECT-001K/scripts/probe-mirror-coverage.sh    镜像覆盖率探测

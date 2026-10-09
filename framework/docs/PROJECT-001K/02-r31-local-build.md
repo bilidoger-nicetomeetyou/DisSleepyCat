@@ -2,8 +2,9 @@
 
 > 命令：PROJECT-001K 交付物 B
 > 日期：2026-10-09
-> **状态：OPEN（未闭环）。** 已把「不可编译」的原因从**环境**收敛为
-> **可枚举的工程步骤**，但 `./kotlin build -m androidApp` 尚未产出 APK。
+> **状态：✅ 已闭环（本地镜像 + 编译验证）。**
+> `./kotlin build -m androidApp` exit 0，产出 APK 43.0 MB。
+> 首次真编译抓到 **11 个从未暴露的外壳缺陷**，已修。
 
 ---
 
@@ -13,9 +14,15 @@
 > 若 B2 失败且原因是代码缺陷 → 修代码后重试
 > 若 B2 失败且原因是镜像覆盖不足 → 保持 OPEN，列出缺口
 
-**本阶段判定：保持 OPEN。** 失败原因**既不是代码缺陷，也不是镜像覆盖不足**，
-而是第三类：**amper 解析器的仓库硬编码 + 本地仓库填充不完整**。
-下面逐层给出证据。
+**最终判定：成功。** 过程分为两段，两段的失败性质完全不同：
+
+| 段 | 失败性质 | 处置 |
+|---|---|---|
+| 环境段（三轮） | `maven.google.com` 不可达 + 本地仓库不完整 | 见 §3 |
+| **代码段** | **11 个真实代码缺陷** | **已修** |
+
+**这是本报告最该说清的一点**：环境修好后才暴露出代码缺陷 ——
+如果停在环境段，会误以为「R-31 只差网络」。
 
 ---
 
@@ -182,6 +189,70 @@ repositories:
 amper 支持「跳过不可达仓库」或提供离线模式 —— 都不是本项目能改的。
 
 ---
+
+## 5.5 环境修好后才暴露的 11 个代码缺陷（B4 的真正答案）
+
+依赖解析跑通后，`./kotlin build -m androidApp` 第一次进入 Kotlin 编译，
+立刻报 **11 个错误、2 类根因**。
+
+### 5.5.1 `serviceType` 是名字，不是掩码
+
+```
+ERROR: ForegroundHostService.kt:132  Cannot infer type for value parameter 'acc'
+ERROR: ForegroundHostService.kt:133  Cannot infer type for value parameter 't'
+```
+
+`HostServiceKind(val serviceType: String, …)` 里 `serviceType` 是
+`"camera"` / `"microphone"` / `"connectedDevice"` 这样的**名字**
+（给 Manifest 用），而 `startForeground(id, n, types)` 要**位掩码 Int**。
+原代码直接对 String 调 `.toIntArray()`。
+
+**修法**：补「名字 → 掩码」映射，复用文件里**早已定义**的 `FgType` 常量。
+刻意**不做** `else -> 0`：未知取值说明 `HostServiceKind` 与映射已不一致，
+属程序缺陷；静默给 0 会让前台服务类型不生效却"看起来正常"
+—— 与 R-38 恒空集合是同一类失效。
+
+### 5.5.2 `App(...)` 的四个参数对 `shared` 根本不可见
+
+```
+ERROR: MainActivity.kt:75..78, 118..122
+       No parameter with name 'disclosure' / 'degradationNote' /
+       'onRequestPermissions' / 'surfaceKind' found
+```
+
+`MainActivity` 调用 `App(surfaceKind, disclosure, degradationNote,
+onRequestPermissions)`，但：
+
+- `app/shared/src/App.kt` 的 `App()` **无参**
+- `app/shared/module.yaml` 的依赖**不含** `//app/frontend-core`
+- 而那四个类型**全部定义在 frontend-core**
+
+⇒ 这四个参数对 `shared` 而言**根本不在编译类路径上**。
+这不是"以后可能编译不过"，是"**永远不可能编译过**"。
+而 `app/webApp` 又依赖无参的 `App()` —— 两个调用方对同一个函数的期望
+从一开始就不一致。
+
+**修法**：两条路。
+
+| 方案 | 后果 |
+|---|---|
+| (a) 给 `shared` 加 `//app/frontend-core` 依赖 | webApp 会**传递依赖**决策内核，稀释 frontend-core「设备无关可 JVM 直测」的边界 → **架构变更** |
+| **(b) 把表面放进 `androidApp`** | frontend-core 本就在 androidApp 编译类路径上；shared 的 `App()` 不动，webApp 不受影响 |
+
+选 **(b)**，新增 `app/androidApp/src/HostSurface.kt`。
+
+### 5.5.3 修法本身的代价：一次 R-32 违反
+
+`HostSurface.kt` 的头注释里我逐字写出了被禁组件的类名
+（为了说明「本文件不含它」），被 G05-020 / G07-001 当场抓到：
+
+```
+[FAIL] G05-020 -- 命中 1: app/androidApp/src/HostSurface.kt:48
+[FAIL] G07-001 -- 命中 1: app/androidApp/src/HostSurface.kt:48
+```
+
+R-32 登记的正是这件事：`regex_absent` 扫的是**全部文本含注释**，
+"为了说明我没用它"反而是最典型的踩法。改正为只描述性质、不写组件名。
 
 ## 6. 未做的（明确声明）
 

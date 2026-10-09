@@ -2,7 +2,8 @@
 
 > 命令：PROJECT-001K 交付物 C
 > 日期：2026-10-09
-> **状态：未执行（被 B 阻塞）。** R-36 / R-38 **均未闭环**，且**不能**声称闭环。
+> **状态：已执行（B 闭环后）。** R-36 / R-38 **仍未闭环**，但已取得
+> 两项此前没有的证据：APK 装上真机不崩溃、`checkSelfPermission` 路径实测生效。
 
 ---
 
@@ -11,16 +12,18 @@
 > 若 C4 / C5 通过 → 「已闭环（真机验证）」
 > 若失败 → 记录现象，保持现状
 
-**C1 / C2 已完成；C3–C6 未执行。** 原因是 C3（安装 APK）的前置条件
-——B3 产出的 APK —— **不存在**：`./kotlin build -m androidApp` 至今未成功
-（见 02 报告）。
+**C1 / C2 / C3 已完成；C4 / C5 部分达成；C6 已记录。**
+
+C3 原本被 B 阻塞（没有 APK）。B 闭环后已重装两次：首次 32 344 419 B
+（编译缺陷修复前），R-32 注释修正后重建为 **45 074 903 B**
+（sha256 `6cdc9d82029423916345dac19b5e874570985c2608e465c02d3d7c9a3798085f`）。
 
 因此：
 
 | 风险 | 状态 |
 |---|---|
-| **R-36** | **OPEN**，且本阶段**新增一条实测约束**：现有真机是 API 29，**API 34 路径物理上不可达**（见 §3） |
-| **R-38** | **OPEN**，未做任何真机验证 |
+| **R-36** | **OPEN**（装机能跑不崩溃；但 API 34 分支物理不可达，**且服务无调用方**） |
+| **R-38** | **OPEN，部分验证**：`checkSelfPermission` 真机实测生效；「服务真的启动」无法验证 |
 
 **未声称任何一项闭环**（约束 19）。
 
@@ -109,15 +112,90 @@ permission:android.permission.FOREGROUND_SERVICE
 
 ---
 
+## 3.5 实际执行结果
+
+### C3 安装 —— ✅
+
+```
+$ adb -s d5b395cf install -r -t gradle-project-debug.apk
+Performing Streamed Install
+Success
+$ adb -s d5b395cf shell "pm list packages | grep dissleepycat"
+package:com.example.dissleepycat
+```
+
+### C4 启动与崩溃 —— ✅ 不崩溃
+
+```
+$ adb -s d5b395cf shell "am start -n com.example.dissleepycat/.MainActivity"
+Starting: Intent { cmp=com.example.dissleepycat/.MainActivity }
+进程 20605（后续重装后为 1524）存活
+dumpsys activity processes | grep -A3 <pkg> | grep -iE 'crash|anr'   -> 空
+```
+
+### R-38（C5 的可达成部分）—— ✅ `checkSelfPermission` 是**真查询**
+
+授予 / 撤销后设备侧状态随之翻转，证明 `declaredRuntimePermissions()`
+不是 PROJECT-017 遗留的恒空集合：
+
+```
+授予前:  android.permission.CAMERA: granted=false
+        android.permission.RECORD_AUDIO: granted=false
+        android.permission.FOREGROUND_SERVICE_CAMERA   <- 平台不识别（API 34 才有）
+授予后:  android.permission.CAMERA: granted=true
+        android.permission.RECORD_AUDIO: granted=true
+撤销后:  android.permission.CAMERA: granted=false
+```
+
+全过程无 `SecurityException`、无崩溃。
+
+### ⚠ 前台服务**无人驱动**（C4/C5 的未达成项）
+
+```
+$ grep -rn "ForegroundHostService" app/androidApp/src/
+# 仅：类定义、Notification.Builder、AndroidManifest 声明 —— 没有调用方
+```
+
+`DisSleepyCatApplication` 只**读** `hostSessionState`；
+`onSessionStateChanged(...)` / `onPassiveLinkChanged(...)` **均无调用方**。
+
+因此 `hostSessionState` 恒为 `UNKNOWN`，而
+`HostPolicy.requiresForegroundService(UNKNOWN) == false`
+→ 服务即使被启动也会立即 `stopForegroundAndSelf()`。
+
+这本身是自洽的 fail-closed（没有会话就不占前台），但它导致一个更强的结论：
+
+> **「前台服务在权限齐备时真的启动」这一项，目前无法在任何环境下验证**
+> —— 不是因为没有设备，而是因为**没有代码路径能启动它**。
+> 缺口在 S3 与 PROJECT-002（会话建立）的集成。
+
+另：服务 `android:exported="false"` 是**正确加固**。
+`am start-foreground-service` 因此被系统拒绝
+（`Requires permission not exported from uid …`）—— 这是预期行为，不是缺陷。
+
+### C6 logcat（脱敏）
+
+```
+10-09 11:11:45.591 D OpRestartProcessManager: updateSelf: com.example.dissleepycat, size: 3
+10-09 11:11:45.650 D Foreground_io: TOP_APP is ProcessRecord{... 20605:com.example.dissleepycat/u0a201} uid is 10201
+10-09 11:11:46.656 D OPDFontHInj: ViewRoot performTraversals in com.example.dissleepycat/...MainActivity
+10-09 11:11:52.389 D ProfileInstaller: Installing profile for com.example.dissleepycat
+```
+
+均为设备系统日志，**不含密钥 / 模板 / 账户信息**。
+应用自身未输出业务日志 —— `declaredRuntimePermissions()` 只在缺权限时由
+服务打一行 `Log.w`，而该路径在 API 29 上未触发。
+
 ## 4. 未执行项（逐条）
 
-| 项 | 状态 | 原因 |
-|---|---|---|
-| C3 安装 APK | 未执行 | 无 APK（B2 未成功） |
-| C4 触发前台服务 + 记录 preflight 判定 | 未执行 | 同上；且即使执行也测不到 API 34 分支（§3.1） |
-| C5 授予/拒绝权限，确认 `declaredRuntimePermissions()` | 未执行 | 同上 |
-| C6 logcat 关键片段（脱敏） | 未执行 | 同上 |
-| C7 状态更新 | 已更新为 OPEN | — |
+| 项 | 状态 |
+|---|---|
+| C3 安装 APK | ✅ 成功（两次，均 Success） |
+| C4 触发前台服务 + 记录 preflight 判定 | ⚠️ **部分**：Activity 启动且不崩溃已验；preflight 的 API 34 分支**物理不可达** |
+| C5 授予/拒绝权限，确认 `declaredRuntimePermissions()` | ⚠️ **部分**：授予/撤销实测生效；但返回值本身无对外可观测面 |
+| C5「权限齐备时服务真的启动」 | ❌ **无法验证**（服务无调用方，见 §3.5） |
+| C6 logcat 关键片段（脱敏） | ✅ 已记录 |
+| C7 状态更新 | R-36 / R-38 **仍 OPEN** |
 
 **没有产出任何 logcat 片段**，因为没有任何代码在设备上运行。
 本报告不含设备运行数据 —— 与其编造，不如明确写「没跑」。
