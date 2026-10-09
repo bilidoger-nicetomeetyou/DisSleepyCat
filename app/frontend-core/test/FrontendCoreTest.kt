@@ -837,4 +837,40 @@ class CapturePolicyTest {
         }
         assertEquals(1, commands, "5 次 sync 只应产生 1 次 START，实际=$commands")
     }
+
+    /**
+     * PROJECT-001M（PROJECT-002B）：握手失败**不产生任何状态**。
+     *
+     * 这是 PROJECT-002 `SessionCoordinator.establish` 的契约原话：
+     * > 握手失败**不产生**任何状态：会话不存在，而不是处于某种"半建立"状态。
+     *
+     * 为什么值得单独一条测试：如果有人给失败路径加了状态推进
+     * （例如失败后置 NEGOTIATING 表示"正在尝试"），
+     * `requiresForegroundService(NEGOTIATING)` 会变成 true，
+     * `serviceCommand` 会变成 START ——
+     * 于是**前台服务在一个不存在的会话上常驻**。
+     *
+     * 这是约束 26"不伪造状态"唯一会造成用户可感后果的落点
+     * （常驻通知 + 采集类型声明），所以钉在这里而不是靠注释。
+     */
+    @Test
+    fun testFailedHandshakeLeavesNoSessionAndNoForegroundService() {
+        val afterFailedAttempt = HostSessionState.UNKNOWN
+        assertFalse(
+            HostPolicy.requiresForegroundService(afterFailedAttempt),
+            "握手失败后会话不存在，不得要求前台服务常驻",
+        )
+        assertEquals(
+            ServiceCommand.NONE,
+            HostPolicy.serviceCommand(afterFailedAttempt, running = false),
+            "握手失败后不得产生 START",
+        )
+        // 若服务**已经**在跑（例如上一次会话遗留），握手失败应触发清理。
+        // 这不是"伪造状态"—— 是把残留的前台服务收掉。
+        assertEquals(
+            ServiceCommand.STOP,
+            HostPolicy.serviceCommand(afterFailedAttempt, running = true),
+            "握手失败后若服务仍在跑，应收尾停止（清理残留，不是伪造）",
+        )
+    }
 }

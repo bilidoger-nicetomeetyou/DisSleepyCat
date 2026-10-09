@@ -183,3 +183,19 @@ rules:
     expect_assertions: [L1a_rules, L1b_scripts, L2_W1, L2_W1b, L2_W2, L2_W3, L2_W4, L2_W4b, L2_W4c, L2_W5, L2_control, L3_W10, L3_W6, L3_W6b, L3_W8, L3_W9, L3_control]
     timeout: 300
     severity: block
+
+  # --- 谓词 glob 覆盖守卫（CR-013 / R-21 第 10 类）---
+  # 真实缺口：runner.py 的 glob 展开曾因 Python 3.13 语义变更而在
+  # <3.13 上静默失效 —— 14 个末位 /** 的 pattern 全部命中 0 个文件，
+  # 门禁在那种环境里有 81% 的范围是盲的。
+  # PROJECT-001L 修了 runner.py；本规则防止它退化。
+  #
+  # 与 G11-140 的分工：G11-140 查**规则**是否零匹配（报 FAIL）；
+  # 本规则查**引擎**是否真的展开（不依赖规则是否报 FAIL）。
+  # 二者不可互相替代 —— 前者保护规则，后者保护执行器。
+  - id: G11-150
+    check: run_script
+    script: tools/gate/checks/glob-coverage.sh
+    expect_assertions: [G1_recursive_patterns_nonempty, G2_total_coverage_floor]
+    timeout: 120
+    severity: block

@@ -48,6 +48,64 @@ for fn in onStartCommand preflightApi34 declaredRuntimePermissions \
   fi
 done
 
+# --- AH7：HostSessionBridge 必需成员必须存在（CR-013 / PROJECT-001M）-------
+#
+# 为什么这两个文件也要守：PROJECT-001L 补上调用方后，
+# androidApp 从"一个文件"变成"四个互相依赖的文件"
+# （DisSleepyCatApplication / ForegroundHostService / HostSessionBridge /
+# HostSurface）。001I 的事故形态是「脚本化编辑吞掉相邻函数」，
+# 它不挑文件 —— 只守 ForegroundHostService.kt 等于让新增文件无保护。
+#
+# 与 AH1 的区别：AH1 守的是"函数被删则无法编译"的形态；
+# AH7/AH8 守的是"成员被删也能编译、但语义已坏"的形态 ——
+# 例如删掉 `serviceRunning` 后，`serviceCommand` 的幂等性失效，
+# 真机上表现为服务反复重启，而编译与门禁全绿。
+dsf_result_mark AH7_session_bridge_members
+BRIDGE="app/androidApp/src/HostSessionBridge.kt"
+if [[ ! -f "$BRIDGE" ]]; then
+  bad "AH7 缺少 $BRIDGE（会话状态无法驱动前台服务，R-36/R-38 无从验证）"
+else
+  # 查**声明**而不是标识符：`serviceRunning` 在 sync() 里还作为实参出现，
+  # 只 grep 标识符的话，删掉声明后检查仍然"通过" ——
+  # PROJECT-001M 实测踩到，故这里必须匹配声明形态。
+  for decl in "var serviceRunning: Boolean" \
+              "var lastState: HostSessionState" \
+              "fun sync("; do
+    if ! grep -q "$decl" "$BRIDGE"; then
+      bad "AH7 $BRIDGE: 缺少声明 ${decl}（删掉它可能仍能编译，但幂等/可诊断性已坏）"
+    fi
+  done
+  # 不得自己判断启停：判定必须委托给 frontend-core 的 HostPolicy。
+  #
+  # 必须匹配**调用形态**（带参数），不能只 grep 类型名：
+  # 文件头 KDoc 里有 `[HostPolicy.serviceCommand]` 这样的文档引用，
+  # 只匹配类型名的话，把真实调用换成别的方法后检查仍然"通过"。
+  # （PROJECT-001M 实测踩到第二次。）
+  if ! grep -q "HostPolicy.serviceCommand(state" "$BRIDGE"; then
+    bad "AH7 $BRIDGE: 未以调用形态使用 HostPolicy.serviceCommand(state, …)（桥接层不得自创启停规则，约束 26/28）"
+  fi
+fi
+
+# --- AH8：HostSurface 必需成员必须存在（CR-013 / PROJECT-001M）-----------
+dsf_result_mark AH8_host_surface_members
+SURFACE="app/androidApp/src/HostSurface.kt"
+if [[ ! -f "$SURFACE" ]]; then
+  bad "AH8 缺少 $SURFACE（非模态前端表面无处安放，首启告知与降级说明会退化为无处显示）"
+else
+  if ! grep -qE "fun HostSurface\(" "$SURFACE"; then
+    bad "AH8 $SURFACE: 缺少组合函数 HostSurface()"
+  fi
+  for p in surfaceKind disclosure degradationNote onRequestPermissions; do
+    if ! grep -qE "^\s*${p}: " "$SURFACE"; then
+      bad "AH8 $SURFACE: 缺少参数 ${p}（与 MainActivity 的调用点不符，将编译失败）"
+    fi
+  done
+  # 非模态不变量：NONE 必须提前返回，而不是渲染空容器。
+  if ! grep -q "SurfaceKind.NONE) return" "$SURFACE"; then
+    bad "AH8 $SURFACE: 未对 SurfaceKind.NONE 提前返回（降级态将渲染可见表面，违反契约 framework.proto:234）"
+  fi
+fi
+
 # --- AH3/AH4：Manifest 必须声明全部前台服务精确类型权限，且不重复 ---------
 dsf_result_mark AH3_manifest_permissions
 dsf_result_mark AH4_no_duplicate_permission

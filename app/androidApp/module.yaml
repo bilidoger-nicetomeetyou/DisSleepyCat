@@ -30,6 +30,7 @@ dependencies:
   - //app/shared
   - //app/frontend-core
   - $libs.androidx.activity.compose
+  - $libs.kotlinx.coroutines.android
   - $compose.preview
   - $compose.uiTooling
 

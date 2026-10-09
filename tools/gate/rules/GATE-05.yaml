@@ -162,6 +162,6 @@ rules:
   - id: G05-072
     check: run_script
     script: tools/gate/checks/android-host-invariants.sh
-    expect_assertions: [AH1_entry_points, AH3_manifest_permissions, AH4_no_duplicate_permission, AH5_real_permission_query, AH6_no_fallback]
+    expect_assertions: [AH1_entry_points, AH3_manifest_permissions, AH4_no_duplicate_permission, AH5_real_permission_query, AH6_no_fallback, AH7_session_bridge_members, AH8_host_surface_members]
     timeout: 120
     severity: block

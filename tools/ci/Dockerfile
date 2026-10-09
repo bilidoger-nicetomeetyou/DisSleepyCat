@@ -114,6 +114,47 @@ RUN set -eux; \
     /opt/dsf-tools/bin/protoc --version; \
     /opt/dsf-tools/bin/buf --version
 
+# --- Android 构件闭包（PROJECT-001M 交付 B）--------------------------------
+#
+# 为什么必须烤进镜像：ci-entry.sh 阶段 4 现在会跑 `./kotlin build -m androidApp`。
+# 容器里三个 Android 构件来源**全断**：
+#   maven.google.com -> 127.0.0.1（刻意快速失败）
+#   dl.google.com    -> 127.0.0.1（同一条规则）
+#   ~/.m2/repository -> 空（此前从未预置）
+# 详见 framework/docs/PROJECT-001M/02-ci-android-closure.md。
+#
+# 闭包由 tools/ci/prefetch-android.sh 从 dl.google.com（Google 官方端点、
+# 真实证书链）预取后打成单个 tarball —— COPY 一个文件而非 600+ 个小文件，
+# 避免大量层元数据与逐个哈希的上下文传输。
+#
+# ⚠ fail-closed 保持不变：tarball 缺失或为空时**构建直接失败**，
+#   不做"缺闭包就跳过 Android 编译"的软化（gates.yml 契约第 3/4 条）。
+ARG ANDROID_CLOSURE=tools/ci/vendor/android-m2.tar.gz
+COPY ${ANDROID_CLOSURE} /opt/dsf-tools/android-m2.tar.gz
+RUN set -eux; \
+    test -s /opt/dsf-tools/android-m2.tar.gz; \
+    mkdir -p /root/.m2/repository; \
+    tar -xzf /opt/dsf-tools/android-m2.tar.gz -C /root/.m2/repository; \
+    rm -f /opt/dsf-tools/android-m2.tar.gz; \
+    # 自校验：坐标数必须达到量级，否则是个残缺闭包 ——
+    # 那会比"没有闭包"更糟（失败点从解析期推到更难查的编译期）。
+    n=$(find /root/.m2/repository -name '*.pom' | wc -l); \
+    echo "Android 构件闭包坐标数: $n"; \
+    test "$n" -ge 100
+
+ARG ANDROID_SDK=tools/ci/vendor/android-sdk.tar.gz
+COPY ${ANDROID_SDK} /opt/dsf-tools/android-sdk.tar.gz
+RUN set -eux; \
+    test -s /opt/dsf-tools/android-sdk.tar.gz; \
+    mkdir -p /root/Android/Sdk; \
+    tar -xzf /opt/dsf-tools/android-sdk.tar.gz -C /root/Android/Sdk; \
+    rm -f /opt/dsf-tools/android-sdk.tar.gz; \
+    # 自校验：至少要有 android.jar。缺它则 installPlatformAndroid 会
+    # 去 dl.google.com 取 —— 而那个地址正是被 /etc/hosts 阻断的。
+    p=$(find /root/Android/Sdk -name android.jar | wc -l); \
+    echo "Android SDK 平台数: $p"; \
+    test "$p" -ge 1
+
 # --- 国内镜像注入（Gradle 官方 init 脚本机制）------------------------------
 # 追加在主仓库之后：dl.google.com 可达时不会被使用（约束 30）。
 # 只作用于本机环境，不进仓库配置。

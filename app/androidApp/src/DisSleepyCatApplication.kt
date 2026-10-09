@@ -53,6 +53,15 @@ class DisSleepyCatApplication : Application() {
         private set
 
     /**
+     * 会话建立触发 —— PROJECT-001M / PROJECT-002B。
+     *
+     * PROJECT-001L 留下的状态是：桥接已就位，但**没有人写状态**。
+     * 本类就是那个写的人，且只在会话**真的建立**时才写。
+     */
+    @Volatile
+    private var sessionCoordinator: SessionCoordinator? = null
+
+    /**
      * 会话状态 → 前台服务启停 的桥接 —— PROJECT-001L。
      *
      * 在此之前 `onSessionStateChanged` / `onPassiveLinkChanged`
@@ -91,13 +100,47 @@ class DisSleepyCatApplication : Application() {
         // ⚠ 这不是占位假状态，也不是为了让测试"看起来在工作"而伪造 ACTIVE：
         //   UNKNOWN 是进程启动时的**真实**状态，服务因此不启动是正确行为。
         bridge?.sync(hostSessionState, passiveLinkState)
+
+        // --- 会话建立触发（PROJECT-001M / PROJECT-002B）--------------------
+        //
+        // PROJECT-001L 之后的状态：桥接已就位，但**没有人写状态** ——
+        // `hostSessionState` 只能被读、从不能被推进。
+        // SessionCoordinator 就是那个写的人，且只在会话**真的建立**时才写。
+        sessionCoordinator = SessionCoordinator(
+            channelFactory = dependencies.channelFactory,
+            // 只有真的建立才推进状态。失败路径不进这里。
+            onEstablished = { next, _ -> onSessionStateChanged(next) },
+            onUnavailable = { reason ->
+                // 降级运行且不打扰用户（ADR-009 F-16）：只记录，不弹窗。
+                // 状态保持 UNKNOWN -> 桥接不会启动前台服务。
+                android.util.Log.i(
+                    TAG,
+                    "会话暂不可用，保持降级运行（状态仍为 UNKNOWN）: $reason",
+                )
+            },
+        )
+
+        // 触发点是**进程启动**，即"用户打开了 app"这个真实事件。
+        // 契约把本节点定义为对等服务端节点（ADR-003），节点启动后尝试
+        // 与对等方建立会话是本职行为。
+        //
+        // ⚠ 刻意不是：隐藏 intent extra / debug 开关 / 导出组件
+        //   （约束 27 三条都会违反，且 001L 已逐条否决）。
+        // ⚠ 也不是"打开 app 就算会话已建立"：attemptSession 只**尝试**，
+        //   失败时状态保持 UNKNOWN，前台服务不会起来
+        //   （fail-closed 由 frontend-core 的测试钉住）。
+        sessionCoordinator?.attemptSession(peerNodeId = "")
     }
 
     /**
-     * 会话状态变更 —— 本方法是 PROJECT-002 的**唯一入口**。
+     * 会话状态变更 —— 会话层推进状态的**唯一入口**。
      *
-     * @param next 新的会话状态。本方法不校验它从哪来：状态只能来自
-     *   服务端的 `EvaluateRequirement`，前端不产生状态。
+     * @param next 新的会话状态。本方法不校验它从哪来：会话状态只能由
+     *   已建立的会话产生（PROJECT-002 `SessionStateMachine`），
+     *   前端**不产生**状态、也不在失败路径上伪造状态。
+     *
+     * 当前唯一调用方是 [SessionCoordinator] 的 `onEstablished` ——
+     * 而那条路径今天走不到（mTLS 通道未实现），故状态实际仍恒为 `UNKNOWN`。
      */
     fun onSessionStateChanged(next: HostSessionState) {
         hostSessionState = next

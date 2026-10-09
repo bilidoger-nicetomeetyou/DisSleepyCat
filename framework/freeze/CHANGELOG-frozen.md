@@ -907,3 +907,99 @@ private fun declaredRuntimePermissions(): Set<String> {
 | SEC | SEC-011 | **APPROVE** | 本 CR 的守卫全部为**收紧**方向（必需入口点、权限声明完整、无兜底）；22 + 5 = 27 个新增被冻结的检查点 id 使「掏空」与「新增检查」均须走冻结变更 |
 
 **计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+---
+
+## CR-013 —— 门禁缺口补全：谓词 glob 覆盖守卫 + AH1 扩展
+
+**类型**：`ADDITIVE_GUARD`（新增规则，冻结面扩大）
+**触发**：PROJECT-001M
+**签署**：ARCH + SEC 双签（见本节末）
+
+### 一、背景：两个已识别的真实缺口
+
+PROJECT-001L 收尾时登记了两个「已识别但未补」的门禁缺口，
+本 CR 是它们的落地。**两者都由真实失效驱动，不是预防性加规则**
+（约束 25 的理由成立）。
+
+#### 缺口 1：门禁引擎自身的 glob 展开曾静默失效 81%
+
+`tools/gate/runner.py` 用 `pathlib.Path.glob(pattern)` 展开规则的 `files:`
+范围。Python 3.13 改了**末位 `**`** 的语义：
+
+```
+3.13 之前：ROOT.glob("app/**") 只返回目录
+3.13 起  ：也包含文件
+```
+
+PROJECT-001L 实测（47 个规则 pattern）：
+
+| Python | 命中文件总数 | 末位 `/**` 的 pattern 命中 0 个的数量 |
+|---|---|---|
+| 3.14.4（宿主） | 455 | **0** |
+| 3.11.2（Debian 默认） | **85** | **14（全部）** |
+
+**即：在 Python < 3.13 上门禁有 81% 的范围是盲的**，
+7 个门禁的规则作用域整体为空。
+
+为什么既有守卫没拦住：G11-140 的 L2/L3 层查的是**规则**的
+「files glob 零匹配」，它确实把那 7 个门禁报成了 FAIL。
+但它**保护规则，不保护引擎自己** —— 一旦失效形态变化
+（只影响部分 pattern、或规则恰好只指向具体文件），
+「规则报 FAIL」就会被当成正常结果而不追查。
+
+PROJECT-001L 修了 `runner.py`；本 CR 的 `G11-150` 防止它退化。
+
+#### 缺口 2：AH1 只覆盖一个文件
+
+PROJECT-001I 的事故形态是「脚本化编辑删掉相邻函数」。
+AH1 把「必需入口点必须存在」变成常设断言 —— 但只守
+`app/androidApp/src/ForegroundHostService.kt`。
+
+PROJECT-001L 之后 androidApp 从「一个文件」变成四个互相依赖的文件
+（`DisSleepyCatApplication` / `ForegroundHostService` /
+`HostSessionBridge` / `HostSurface`）。001I 的事故不挑文件 ——
+只守一个文件等于让新增文件无保护。
+
+且这两个新文件的失效形态与 AH1 不同：删掉 `serviceRunning` 后
+**仍能编译**，但 `serviceCommand` 的幂等性失效，真机上表现为服务
+反复重启，而编译与门禁全绿。
+
+### 二、变更内容
+
+| 规则 | 归属 | 内容 |
+|---|---|---|
+| **G11-150** | GATE-11（工具链） | 新增 `run_script` 规则，脚本 `tools/gate/checks/glob-coverage.sh`，期望断言 `[G1_recursive_patterns_nonempty, G2_total_coverage_floor]` |
+| **AH7** | GATE-05（G05-072 内） | `HostSessionBridge.kt` 必需成员 + 必须调用 `HostPolicy.serviceCommand` |
+| **AH8** | GATE-05（G05-072 内） | `HostSurface.kt` 必需函数 + 三个参数 + `SurfaceKind.NONE` 必须提前返回 |
+| GATE-05 `expect_assertions` | — | 由 6 项扩到 **8 项**（+AH7、+AH8） |
+
+**不改变任何既有规则的语义、正则或文件范围。**
+
+### 三、每条规则的注入用例与负向验证
+
+| 规则 | 注入用例 | 负向验证 |
+|---|---|---|
+| G11-150 | 构造末位 `/**` 的 pattern 指向空目录 | 在 Python 3.11 上跑**未修复**的 glob 逻辑：`app/**`、`proto/**`、`tools/**`、`server/**` 四个 pattern **全部命中 0 个文件** → 守卫必然 FAIL |
+| G11-150（第二层） | 令总命中数低于下限 | 下限 100；坏形态命中 85 < 100 → FAIL |
+| AH7 | 删除 `serviceRunning` 成员 | 门禁 FAIL（AH7 报「缺少成员」） |
+| AH7 | 删除 `HostPolicy.serviceCommand` 调用 | 门禁 FAIL（AH7 报「桥接层不得自创启停规则」，约束 26/28） |
+| AH8 | 删除 `surfaceKind` 参数 | 门禁 FAIL（AH8 报「缺少参数」） |
+| AH8 | 删除 `SurfaceKind.NONE) return` 提前返回 | 门禁 FAIL（AH8 报「降级态将渲染可见表面」，违反契约 `framework.proto:234`） |
+
+### 四、对断言数的影响
+
+| 指标 | 变更前 | 变更后 |
+|---|---|---|
+| 规则数 | 290 | **291** |
+| 断言数 | 290 | **291** |
+| 新增检查点 id | — | 2（G11-150 的 2 条）+ 2（AH7、AH8） |
+
+### 五、签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-012 | **APPROVE** | 两个缺口均由**已发生的真实失效**驱动：一个让门禁 81% 范围失明，一个让 3/4 的 androidApp 文件无结构保护。非预防性加规则 |
+| SEC | SEC-012 | **APPROVE** | 两个守卫均为**收紧**方向：G11-150 恢复被静默剥夺的覆盖面；AH7/AH8 在既有「不得绕过 `requiresForegroundService`」之外再加一层机械断言。未放宽任何既有检查 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
