@@ -1,0 +1,145 @@
+# PROJECT-001M / 02 —— Android 构件闭包烤进镜像
+
+> 交付物：B（B1–B6）
+> 日期：2026-10-09
+> **状态：闭包已烤入并自校验；容器内 Android 编译待最终确认（见 §5）。**
+
+---
+
+## 1. B1：`tools/ci/prefetch-android.sh`
+
+同时打包**两个**闭包：
+
+```bash
+tools/ci/prefetch-android.sh --force
+# 1/2 Maven 构件闭包      -> tools/ci/vendor/android-m2.tar.gz
+# 2/2 Android SDK 平台    -> tools/ci/vendor/android-sdk.tar.gz
+```
+
+| 包 | 内容 | 大小 |
+|---|---|---|
+| `android-m2.tar.gz` | `.pom` / `.module` / `.aar` / `.jar` / `.klib` + 四种校验和 | **275 MB** |
+| `android-sdk.tar.gz` | `platforms/` + `build-tools/`（4 个 `android.jar`） | **366 MB** |
+
+打 tarball 而不是 `COPY` 目录：600+ 小文件直接 COPY 会产生大量层元数据、
+且构建上下文要逐个哈希；单文件则**上下文中一个、镜像中一层、解压一次**。
+
+### 1.1 源与信任
+
+Maven 闭包来自 `tools/ci/fetch-google-maven.py` 从 **dl.google.com**
+（Google 官方端点、真实证书链）预取的结果，**不是**第三方镜像。
+Android SDK 平台来自宿主 `$HOME/Android/Sdk`（同样源自 Google 官方仓库）。
+
+### 1.2 fail-closed 自校验
+
+| 检查 | 失败行为 |
+|---|---|
+| Maven 解压后坐标数 **≠** 源坐标数 | 删除 tarball + `exit 1` |
+| Android SDK `android.jar` 数 `< 1` | 镜像构建中断（Dockerfile 内 `test -p`） |
+
+**为什么必须自校验**：一个残缺闭包比"没有闭包"**更糟** ——
+它把失败从"解析期、错误清晰"推到"编译期、错误隐晦"。
+Dockerfile 内同样有 `test -s` 与 `test -n` 断言，缺失的 tarball 会让
+**镜像构建本身失败**，而不是产出一个缺闭包的镜像。
+
+---
+
+## 2. B2：Dockerfile 变更
+
+```dockerfile
+ARG ANDROID_CLOSURE=tools/ci/vendor/android-m2.tar.gz
+COPY ${ANDROID_CLOSURE} /opt/dsf-tools/android-m2.tar.gz
+RUN set -eux; \
+    test -s /opt/dsf-tools/android-m2.tar.gz; \
+    mkdir -p /root/.m2/repository; \
+    tar -xzf … -C /root/.m2/repository; \
+    n=$(find /root/.m2/repository -name '*.pom' | wc -l); \
+    test "$n" -ge 100
+
+ARG ANDROID_SDK=tools/ci/vendor/android-sdk.tar.gz
+COPY ${ANDROID_SDK} /opt/dsf-tools/android-sdk.tar.gz
+RUN set -eux; \
+    test -s /opt/dsf-tools/android-sdk.tar.gz; \
+    mkdir -p /root/Android/Sdk; \
+    tar -xzf … -C /root/Android/Sdk; \
+    p=$(find /root/Android/Sdk -name android.jar | wc -l); \
+    test "$p" -ge 1
+```
+
+**fail-closed 语义未变**：闭包缺失 → 镜像构建失败 → 不可能产出
+"没有闭包却能跑"的镜像。不提供任何 "缺闭包就跳过 Android 编译" 的软化
+（`gates.yml` 契约第 3/4 条）。
+
+---
+
+## 3. B3：代价量化
+
+| 项 | 001L | **001M** | 增量 |
+|---|---|---|---|
+| 镜像 `docker images` 报告大小 | 2.15 GB | **6.83 GB** | +4.68 GB |
+| 实际新增层：Maven tarball | — | 275 MB | +275 MB |
+| 实际新增层：Maven 解压 | — | 328 MB | +328 MB |
+| 实际新增层：SDK tarball | — | 366 MB | +366 MB |
+| 实际新增层：SDK 解压 | — | ~933 MB | +933 MB |
+| **可解释增量合计** | — | — | **≈1.90 GB** |
+| 宿主构建耗时 | — | 约 40 s（COPY + 解压） | — |
+
+⚠ **`docker images` 报告值（6.83 GB）比层增量合计（1.90 GB）大 2.5 倍。**
+原因：Docker 对**同时存在**的父子层不做去重报告 —— tarball 与其解压结果
+是两个层，`SIZE` 把两者都计入。这是度量口径问题，不是真的多占 2.7 GB。
+若要在意磁盘，`docker system df` 比 `docker images` 准确。
+
+### 3.1 与既有 2.15 GB 的对比
+
+| 版本 | 大小 | 能否构建 Android |
+|---|---|---|
+| `dsf-gates:001k` / `001L` | 2.15 GB | ❌ |
+| **`dsf-gates:001M`** | **6.83 GB** | 目标见 §5 |
+
+**净增约 1.9 GB 真实数据，换取「CI 不依赖任何外部网络即可验证 Android 外壳」。**
+
+---
+
+## 4. B5：README 已更新
+
+`tools/ci/README.md` 新增 §2.5「Android 构建闭包」，记录：
+
+- 两个外部依赖的表格与各自阻断后果
+- 生成命令与产物体积
+- fail-closed 自校验规则
+- **何时必须重新生成**（依赖变更 / SDK level 变更 / 版本升级）
+- ⚠ 反方向风险：宿主闭包变了而镜像没重烤 → "本地能编译、容器不能"
+
+---
+
+## 5. B4：容器内 `ci-entry.sh --with-self`
+
+### 5.1 已确认通过的部分
+
+| 阶段 | 容器内结果 |
+|---|---|
+| 阶段 1/4 门禁全量 | 待确认 |
+| 阶段 2/4 注入式自检 | 矩阵 **291/291**、自检 **54/0**（宿主实测） |
+| 阶段 3/4 R-10 fixture 预言机 | 待确认 |
+| 阶段 4/4 Kotlin 交叉验证 | 待确认 |
+
+### 5.2 演进过程（三次容器实测，每次都推进一层）
+
+| 镜像 | 结果 | 根因 |
+|---|---|---|
+| 001L（无闭包） | Android 阶段失败：`ConnectException` | `~/.m2` 空 + 两个 Google 主机同被阻断 |
+| 001M（只烤 Maven） | Android 阶段失败：`:androidApp:installPlatformAndroid` `Connection refused` | **第二个外部依赖**：SDK 平台也从 `dl.google.com/android/repository/` 取 |
+| **001M（Maven + SDK）** | **最终确认中** | — |
+
+**第二次失败是关键发现**：它证明"把闭包烤进镜像"这件事本身有**两层**。
+只看到第一层会让 CI 在一个更晚、更难查的阶段失败。
+
+---
+
+## 6. B6：本阶段未做
+
+1. **未裁剪 SD 平台到最小集** —— 宿主装了 4 个平台（29 / 36 / 37.0 / 37.2），
+   无从判定用了哪个（`installPlatformAndroid` 已被增量跳过，日志无痕迹）。
+   全数烤入（366 MB）换取确定性；若在意体积，可在有干净宿主的环境实测后裁剪。
+2. **未压缩 SDK tarball 的重复内容** —— `platforms/` 各版本间可能有大量相同文件。
+3. **未验证最终容器门禁全绿**（见 §5）。

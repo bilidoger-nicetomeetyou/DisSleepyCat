@@ -35,6 +35,50 @@ T2、T2 时上游已换版本」的时间差，日志里的版本与镜像标签
 
 ---
 
+## 2.5 Android 构建闭包（PROJECT-001M）
+
+Android 外壳编译有**两个**外部依赖，缺一不可：
+
+| # | 依赖 | 来源 | 阻断后果 |
+|---|---|---|---|
+| ① | Maven 构件（627 个坐标） | `~/.m2/repository` | `maven.google.com` 被 amper 硬编码 → 解析失败 |
+| ② | **Android SDK 平台**（`android.jar`） | `$HOME/Android/Sdk/platforms` | `installPlatformAndroid` 从 `dl.google.com/android/repository/` 取 → 连接被拒 |
+
+`dl.google.com` 与 `maven.google.com` **同被** `/etc/hosts` 阻断
+（§3 的快速失败设计），所以只烤 ① 不够 ——
+PROJECT-001M 实测：容器会失败在 `:androidApp:installPlatformAndroid`。
+
+### 生成闭包
+
+```bash
+tools/ci/prefetch-android.sh --force
+# -> tools/ci/vendor/android-m2.tar.gz    （275 MB）
+# -> tools/ci/vendor/android-sdk.tar.gz   （366 MB，4 个 android.jar）
+```
+
+该目录由 `.gitignore` 的 `/tools/ci/vendor/` **精确排除**
+（R-34：根锚定的单一目录路径，非通配）。
+
+### 自校验（fail-closed）
+
+| 检查 | 失败即中断镜像构建 |
+|---|---|
+| Maven tarball 解压后坐标数 **必须等于源** | 残缺闭包会让失败点从解析期推到更难的编译期 |
+| Android SDK 至少 **1 个** `android.jar` | 缺它就会去 `dl.google.com` 取，而那正是被阻断的 |
+
+### 何时必须重新生成
+
+| 触发 | 动作 |
+|---|---|
+| `libs.versions.toml` 或任何 `module.yaml` 的依赖变更 | 先跑 `tools/ci/close-android-deps.sh` 收敛宿主闭包，再 `prefetch-android.sh --force` |
+| `minSdk` / `targetSdk` / `compileSdk` 变更 | 同上；可能需要新的 SDK 平台 |
+| 新增 Kotlin / Compose 版本 | 同上 |
+
+⚠ 反过来也重要：**宿主闭包变了而镜像没重烤**，CI 会失败在
+「本地能编译、容器不能」—— 且症状看起来像代码问题。
+
+---
+
 ## 3. 网络要求
 
 ### 3.1 必须可达
