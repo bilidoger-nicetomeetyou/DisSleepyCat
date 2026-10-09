@@ -87,13 +87,20 @@ mv "$TMP/android-m2.tar.gz" "$OUT"
 #   ① Maven 构件        -> ~/.m2/repository              （本脚本 1/2）
 #   ② Android SDK 平台  -> $HOME/Android/Sdk/platforms   （本脚本 2/2）
 #
-# 为什么不整个 SDK：宿主 SDK 有 14 GB（含模拟器镜像、系统镜像）。
-# 只取 platforms/ + build-tools/，二者是编译与打包实际用到的。
+# 需要打包**四个**目录，不是两个（PROJECT-001M 逐次实测出来的）：
+#   platforms/       <- installPlatformAndroid    （android.jar）
+#   build-tools/     <- installBuildTools
+#   platform-tools/  <- installPlatformTools      （adb）
+#   cmdline-tools/   <- installCmdlineTools       （sdkmanager）
+# 少任何一个，对应的安装任务就会去 dl.google.com 取 —— 而它同被阻断。
+#
+# 不整个 SDK：宿主有 14 GB（system-images 11 G + emulator 863 M + sources 689 M）。
+# 这四个目录合计约 1.1 GB，是编译与打包实际用到的。
 SDK="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"
 SDK_OUT="$VENDOR/android-sdk.tar.gz"
 if [[ -d "$SDK/platforms" ]]; then
   echo "== 2/2 Android SDK 平台 =="
-  tar -czf "$TMP/android-sdk.tar.gz" -C "$SDK" platforms build-tools 2>/dev/null
+  tar -czf "$TMP/android-sdk.tar.gz" -C "$SDK" platforms build-tools platform-tools cmdline-tools 2>/dev/null
   mv "$TMP/android-sdk.tar.gz" "$SDK_OUT"
 else
   echo "WARN: 未找到 $SDK/platforms —— Android SDK 平台不会进镜像。" >&2

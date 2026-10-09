@@ -17,17 +17,18 @@
 
 ### 0.1 四个最重要的发现
 
-**① 「把闭包烤进镜像」这件事本身有两层。**
+**① 「把闭包烤进镜像」这件事本身有**三层**，且三轮才试全。**
 
 第一次只烤 Maven 闭包，容器仍失败 —— 失败在
-`:androidApp:installPlatformAndroid`：
+`:androidApp:installPlatformAndroid`；补上后又失败在
+`:androidApp:installPlatformTools`：
 
 ```
 Task ':androidApp:installPlatformAndroid' failed:
     java.net.ConnectException: Connection refused
 ```
 
-Android 构建有**两个**外部依赖，不是一个：
+Android 构建有**三个**外部依赖，不是一个：
 
 | # | 依赖 | 来源 |
 |---|---|---|
@@ -189,7 +190,7 @@ $ adb logcat -d | grep -E "HostSessionBridge|DisSleepyCatApp"
 | 包 | 内容 | 大小 |
 |---|---|---|
 | `vendor/android-m2.tar.gz` | 627 坐标 + 校验和 | **275 MB** |
-| `vendor/android-sdk.tar.gz` | platforms + build-tools（4 个 `android.jar`） | **366 MB** |
+| `vendor/android-sdk.tar.gz` | platforms + build-tools + platform-tools + cmdline-tools | **523 MB** |
 
 镜像 2.15 GB → **6.83 GB**（`docker images` 口径；实际新增层约 1.90 GB）。
 
@@ -325,7 +326,8 @@ framework/freeze/freeze.lock                         3 条哈希更新
 |---|---|
 | 001L（无闭包） | ❌ `ConnectException` —— `~/.m2` 空 + 两个 Google 主机同被阻断 |
 | 001M（只烤 Maven） | ❌ `:androidApp:installPlatformAndroid` `Connection refused` —— **第二个依赖** |
-| 001M（Maven + SDK） | **确认中**（正在解析 627 坐标闭包） |
+| 001M（Maven + platforms/build-tools） | ❌ `installPlatformTools` 拒绝 | ③ SDK 工具链 |
+| 001M（+ platform-tools + cmdline-tools） | **确认中** | — |
 
 ---
 

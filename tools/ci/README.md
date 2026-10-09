@@ -37,12 +37,13 @@ T2、T2 时上游已换版本」的时间差，日志里的版本与镜像标签
 
 ## 2.5 Android 构建闭包（PROJECT-001M）
 
-Android 外壳编译有**两个**外部依赖，缺一不可：
+Android 外壳编译有**三个**外部依赖，缺一不可：
 
 | # | 依赖 | 来源 | 阻断后果 |
 |---|---|---|---|
 | ① | Maven 构件（627 个坐标） | `~/.m2/repository` | `maven.google.com` 被 amper 硬编码 → 解析失败 |
 | ② | **Android SDK 平台**（`android.jar`） | `$HOME/Android/Sdk/platforms` | `installPlatformAndroid` 从 `dl.google.com/android/repository/` 取 → 连接被拒 |
+| ③ | **SDK 工具链**（`platform-tools` / `cmdline-tools` / `build-tools`） | `$HOME/Android/Sdk/…` | `installPlatformTools` 同样取 `dl.google.com` → 连接被 refuse |
 
 `dl.google.com` 与 `maven.google.com` **同被** `/etc/hosts` 阻断
 （§3 的快速失败设计），所以只烤 ① 不够 ——
@@ -53,7 +54,7 @@ PROJECT-001M 实测：容器会失败在 `:androidApp:installPlatformAndroid`。
 ```bash
 tools/ci/prefetch-android.sh --force
 # -> tools/ci/vendor/android-m2.tar.gz    （275 MB）
-# -> tools/ci/vendor/android-sdk.tar.gz   （366 MB，4 个 android.jar）
+# -> tools/ci/vendor/android-sdk.tar.gz   （523 MB，4 个 android.jar + 工具链）
 ```
 
 该目录由 `.gitignore` 的 `/tools/ci/vendor/` **精确排除**

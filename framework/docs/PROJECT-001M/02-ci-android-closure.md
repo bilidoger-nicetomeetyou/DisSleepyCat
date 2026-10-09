@@ -19,7 +19,7 @@ tools/ci/prefetch-android.sh --force
 | 包 | 内容 | 大小 |
 |---|---|---|
 | `android-m2.tar.gz` | `.pom` / `.module` / `.aar` / `.jar` / `.klib` + 四种校验和 | **275 MB** |
-| `android-sdk.tar.gz` | `platforms/` + `build-tools/`（4 个 `android.jar`） | **366 MB** |
+| `android-sdk.tar.gz` | `platforms/` + `build-tools/` + `platform-tools/` + `cmdline-tools/`（4 个 `android.jar`） | **523 MB** |
 
 打 tarball 而不是 `COPY` 目录：600+ 小文件直接 COPY 会产生大量层元数据、
 且构建上下文要逐个哈希；单文件则**上下文中一个、镜像中一层、解压一次**。
@@ -128,11 +128,16 @@ RUN set -eux; \
 | 镜像 | 结果 | 根因 |
 |---|---|---|
 | 001L（无闭包） | Android 阶段失败：`ConnectException` | `~/.m2` 空 + 两个 Google 主机同被阻断 |
-| 001M（只烤 Maven） | Android 阶段失败：`:androidApp:installPlatformAndroid` `Connection refused` | **第二个外部依赖**：SDK 平台也从 `dl.google.com/android/repository/` 取 |
-| **001M（Maven + SDK）** | **最终确认中** | — |
+| 001M（Maven + platforms/build-tools） | Android 阶段失败：`:androidApp:installPlatformTools` `Connection refused` | **第三个外部依赖**：`platform-tools` / `cmdline-tools` |
+| 001M（+ platform-tools + cmdline-tools） | **确认中** | — |
 
-**第二次失败是关键发现**：它证明"把闭包烤进镜像"这件事本身有**两层**。
-只看到第一层会让 CI 在一个更晚、更难查的阶段失败。
+**这是本项目「环境自洽化」的典型形态**：每次修一个来源，就暴露出下一个。
+三轮容器实测分别命中 `maven.google.com` 解析、`installPlatformAndroid`、
+`installPlatformTools` —— **三个都是 Google 域名，都同被 `/etc/hosts` 阻断**。
+
+教训：`/etc/hosts` 把 `dl.google.com` 与 `maven.google.com` **一起**指向回环，
+所以「Google 的域名」就是一个统一的阻断面。要么全放行，要么全补齐 ——
+只补一半，CI 会在一个越来越深的阶段失败。
 
 ---
 
