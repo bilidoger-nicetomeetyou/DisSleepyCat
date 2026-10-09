@@ -23,6 +23,7 @@
 #   2/4 注入式自检          tools/gate/self-test.sh        （--with-self）
 #   3/4 R-10 fixture 预言机 tools/contract/fixtures/verify-vectors.py --check
 #   4/4 R-10 独立实现交叉验证 + 前端决策内核  ./kotlin test -m server -m frontend-core
+#       + Android 外壳编译                    ./kotlin build -m androidApp  （R-31）
 #
 # 阶段 3 与阶段 4 是**两份独立实现**读同一份冻结 fixture：
 #   3 = Python 预言机（单实现，只能发现向量被误改）
@@ -97,6 +98,32 @@ fi
 echo "--- 阶段 4/4: 前端决策内核（契约硬要求的可执行验证）---"
 if ! "$KOTLIN" test -m frontend-core; then
   echo "FAIL: 前端决策内核违反契约硬要求 -> 阻断合入" >&2
+  exit 1
+fi
+
+# --- Android 外壳编译（R-31，PROJECT-001K 启用）--------------------------------
+#
+# 为什么放在阶段 4 而不是新开阶段 5：它与 Kotlin 交叉验证同属
+# 「需要 JVM + Android 工具链」的一类，拆分会让同一份工具链预热付两遍钱。
+#
+# ⚠ 这一步是本项目**唯一**能发现外壳代码缺陷的门禁。PROJECT-001K
+#   首次真编译就抓到 11 个此前从未被发现的缺陷，其中两类是**环境修好后
+#   才可能暴露**的：
+#     1. `ForegroundHostService` 对 `HostServiceKind.serviceType`
+#        （String 名字）直接调 `.toIntArray()` —— 编译期错误。
+#     2. `MainActivity` 调用 `App(surfaceKind, disclosure, degradationNote,
+#        onRequestPermissions)`，但 `app/shared` 的 `App()` 无参、
+#        且 shared **不依赖 frontend-core**，那四个类型对它根本不可见。
+#   没有这一步，这两个缺陷会一直躺到真机才炸。
+#
+# fail-closed：**不提供** --skip / DSC_SKIP_* 类旁路，与契约第 2 条一致。
+# 缺工具链（JVM/网络不可用）时的退出码仍走 exit 2，由前面的
+# `[[ ! -x "$KOTLIN" ]]` 分支负责。
+echo "--- 阶段 4/4: Android 外壳编译（R-31）---"
+if ! "$KOTLIN" build -m androidApp; then
+  echo "FAIL: Android 外壳编译失败 -> 阻断合入" >&2
+  echo "      （R-31：外壳未经编译验证不得合入；若本 runner 无法解析" >&2
+  echo "       Android 构件，应修 runner，而不是跳过本步骤）" >&2
   exit 1
 fi
 

@@ -247,8 +247,13 @@ class Fetcher:
             log(f"  [缺失] {gav}")
             return
 
-        # 3) 构件本体（AndroidX 多为 .aar，其余为 .jar）
-        for ext in ("aar", "jar"):
+        # 3) 构件本体
+        #    扩展名顺序有讲究：AndroidX 多为 .aar，JVM 类库为 .jar，
+        #    **Kotlin 多平台（wasmJs/native 等）是 .klib**。
+        #    PROJECT-001K 实测漏掉 .klib 会让 `shared` 的 wasmJs 平台
+        #    解析失败（报 "Unable to download file X.klib"），
+        #    而 .pom/.module 都在，所以看起来像"几乎全齐"——最难排查的那类。
+        for ext in ("klib", "aar", "jar"):
             rel = f"{self.coords(group, artifact, version)[0]}/{base_name}.{ext}"
             blob = self.get(f"{GOOGLE_MAVEN}/{rel}") or self.get(f"{CENTRAL}/{rel}")
             if blob is not None:

@@ -127,9 +127,28 @@ class ForegroundHostService : Service() {
         }
 
         ensureNotificationChannel()
+        // serviceType 是**名字**（"camera" / "microphone" / "connectedDevice"），
+        // 而 startForeground 需要**位掩码** Int。
+        //
+        // 这个「名字 -> 掩码」的映射此前**不存在**：代码直接对 String 调
+        // .toIntArray()，因而无法编译。这类缺陷只有真的编译一次才会暴露 ——
+        // 正是 R-31 存在的理由。
+        //
+        // 刻意**不做** else -> 0：未知取值说明 HostServiceKind 与本映射已不一致，
+        // 属于程序缺陷。静默给 0 会让前台服务类型不生效却"看起来正常"，
+        // 与 R-38 恒空集合是同一类失效。
         val types = HostServiceKind.requiredFor(state)
             .map { it.serviceType }
-            .toIntArray()
+            .map { name ->
+                when (name) {
+                    "camera" -> FgType.CAMERA
+                    "microphone" -> FgType.MICROPHONE
+                    "connectedDevice" -> FgType.CONNECTED_DEVICE
+                    else -> error(
+                        "未知前台服务类型 '$name'：HostServiceKind 与 FgType 不一致",
+                    )
+                }
+            }
             .fold(0) { acc, t -> acc or t }
 
         val notification = PassiveIndicator.build(this, state)

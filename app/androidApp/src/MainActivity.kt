@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            App(
+            HostSurface(
                 // 非模态表面：首启告知与降级说明都走内联状态
                 surfaceKind = SurfaceKind.INLINE_STATUS,
                 disclosure = nextDisclosure(),
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
     private fun render() {
         // 首启流程结束后重建 Compose 内容；不含任何弹窗。
         setContent {
-            App(
+            HostSurface(
                 surfaceKind = SurfaceKind.INLINE_STATUS,
                 disclosure = nextDisclosure(),
                 degradationNote = sequencer.degradationNote(),
