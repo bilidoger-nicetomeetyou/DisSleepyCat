@@ -20,6 +20,10 @@ fun main(args: Array<String>) {
         com.example.dissleepycat.server.mtls.MtlsResponderMain.run(args.drop(1).toTypedArray())
         return
     }
+    if (args.isNotEmpty() && args[0] == "peer-resolve") {
+        com.example.dissleepycat.server.capability.PeerDirectoryMain.run(args.drop(1).toTypedArray())
+        return
+    }
     embeddedServer(Netty, port = 8080, host = "0.0.0.0", module = Application::module)
         .start(wait = true)
 }

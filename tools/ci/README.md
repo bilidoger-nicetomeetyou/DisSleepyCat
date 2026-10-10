@@ -269,10 +269,21 @@ docker run --rm dsf-gates:001k selftest
 
 ### 6.1 前置
 
-- 仓库推送到远端（当前状态：10 commits **未推送**，见 07 报告）
+- 仓库推送到远端（当前状态：未推送，未配置任何 remote，见 §8 未闭环）
 - 宿主机有 Docker（本机 29.8.2 / overlayfs / cgroup v2）
-- runner 二进制 —— ⚠ **GitHub Releases 在本网络不可达**，
-  `actions/runner` 的下载需要另行解决（见 §8 未闭环）
+- runner 二进制 —— ⚠ **GitHub 本体在本网络不可达**（PROJECT-001R 实测，
+  详见 `framework/docs/PROJECT-001R/02-ci-remote.md`）：
+  - `curl https://github.com` **0/5** 可达（5 次全部超时）
+  - `git clone https://github.com/...` 失败
+  - `actions/runner` 二进制下载超时（302 的第一跳即 `github.com`）
+  - 对照组 `curl https://api.github.com` **3/3 = 200**
+    —— 说明**不是**整体断网，也**不是** DNS 失败
+  - 分层诊断：`/dev/tcp/github.com/443` 能连通，但
+    `openssl s_client` 的 TLS 握手不完成 ⇒ **SNI/TLS 层阻断**特征
+
+  > ⚠ **更正**：PROJECT-001Q 曾记录「`github.com` 实测可达（HTTP 200）」。
+  > 本阶段 0/5 无法复现该观测。**单次连通性观测不构成状态变更** ——
+  > 该次 200 应视为瞬时观测。详见 `02-ci-remote.md` §2。
 
 ### 6.2 注册步骤
 
@@ -394,11 +405,68 @@ python3 tools/gate/injection-matrix.py --reproduce 5 --json /tmp/repro.json
 
 ---
 
+## 7.7 `SUBKILL > 0` 的处置口径（PROJECT-001R）
+
+> **一句话：`SUBKILL > 0` ⇒ 先查宿主内存，不要改规则。**
+
+`--reproduce` 输出里出现 `BASELINE_SUBKILL` / `SUBKILL` 时，
+被杀的子进程与**规则逻辑无关**。PROJECT-001Q 用 3 轮 × 888 次求值定死了这件事：
+
+| `--memory` | 阶段 | 求值 | SUBKILL |
+|---|---|---|---|
+| 8g | 001O / 001P | 1480 / 888 | 0 |
+| **4g** | **001Q** | **888（3 轮）** | **3 × 3 轮** |
+
+**规则集合完全相同**，只有内存限额不同。
+失败条目恒为 `GATE-04` 的 `G04-001` / `G04-002` / `G04-009`，
+被内核以**信号 9** 杀死。
+
+> 「间歇性」不是规则的问题，是宿主内存压力的随机性。
+> 8g 下内存**偶有**紧张 ⇒ 表现为间歇（最易被误判成规则缺陷）；
+> 4g 下**始终**紧张 ⇒ 反而是**每轮确定失败**。
+
+### 排查步骤（按序，不要跳步）
+
+| 步 | 动作 | 判据 |
+|---|---|---|
+| 0 | 分清 `SUBKILL` / `TIMEOUT` / 真失败 | 看**信号**。「输出为空」不足以区分三者 |
+| 1 | 统计受影响规则是否**集中在单个门禁** | 集中 ⇒ 更像共同外因 |
+| 2 | `free -h` / `docker stats` / `dmesg -T \| grep -i "killed process"` | 出现 `Killed process` 即**决定性证据** |
+| 3 | 提高到 `--memory=8g` 复跑 | **必须归零**。归零即止，**不要动规则** |
+| 4 | 仅当第 3 步**未**归零，才去读规则 | — |
+
+### 明确禁止
+
+1. 看到 `SUBKILL` 就**改规则或放宽判据** —— 内核 OOM 与规则逻辑无关，
+   改规则会把环境问题固化成代码问题，并永久丢失该规则的保护。
+2. 看到 `SUBKILL` 就**加「已知失败」白名单** —— 会让 CI 在内存不足时
+   静默通过，丧失门禁意义。
+
+### 内存限额取值
+
+| 场景 | 建议 `--memory` |
+|---|---|
+| 日常本地复现 / CI | **8g**（001O/001P 实测 0 异常） |
+| **刻意**复现 SUBKILL | 4g —— 这是**故障注入手段**，不是「更严的配置」 |
+
+复现命令：
+
+```bash
+docker run --rm --memory=4g --cpus=6 dsf-gates:001P \
+  tools/gate/ci-entry.sh --reproduce 3 --json /tmp/repro4g.json
+```
+
+完整记录：`framework/docs/PROJECT-001R/04-subkill-ops.md`。
+
+---
+
 ## 8. 未闭环
 
 | 项 | 原因 |
 |---|---|
-| runner 端到端注册 | GitHub Releases 不可达，`actions/runner` 二进制下不到 |
+| runner 端到端注册 | `github.com` 本体不可达（001R 实测 0/5，对照 `api.github.com` 3/3=200）。`actions/runner` 二进制与 git 传输都只经由 `github.com` |
+| 远端仓库与 push | 未配置任何 remote，且**无 GitHub 凭据**。即便网络恢复仍需外部提供凭据 |
 | runner 模式下的 hosts / Gradle 预置跨用户生效 | 同上，无法验证（§6.4） |
 | 镜像与 Google 原始构件对拍 | 本网络不可达；只能三家互证 |
 | R-36 / R-38 真机验证 | 需要 API 34+ 设备；现有物理机是 API 29（见 03 报告） |
+| Android 侧入网 | 设备无 `/dev/net/tun` 且无 root，裸二进制无法建虚拟接口（001R §01） |
