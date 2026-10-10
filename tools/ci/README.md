@@ -59,8 +59,46 @@ PROJECT-001K 的 `04-docker-runner.md` 记了一个开放问题：
 判定它需要「把 `JAVA_HOME` 指向别处再跑一次阶段 4」，
 而那会改动镜像构建参数并触发一次完整复跑，不在本次授权范围内。
 
-⇒ 结论：**R-30 已满足；「能否删除 `openjdk-17`」仍 OPEN。**
-删它属于减重决策，应单独立项、实测后再说。
+### 2.2 「能否删除 `openjdk-17`」—— PROJECT-001Q 已实测回答
+
+**答案：技术上能，实践上不建议。**
+
+PROJECT-001Q 用补丁版 Dockerfile（去掉 `openjdk-17-jdk-headless`、
+去掉 `JAVA_HOME`、中性化构建期 `java -version` 断言）实测：
+
+```
+阶段 1/4 门禁全量        ALL GATES PASS
+阶段 4/4 R-10 交叉验证   27 条语义断言全部通过
+阶段 4/4 Android 外壳    Build successful
+GATES PASS  (无豁免 / 无软失败通道)     SUBKILL=0  TIMEOUT=0
+```
+
+关键在日志里这三行：
+
+```
+This is the first run of the Kotlin CLI v0.13.0, so we need to download the Kotlin Toolchain.
+Downloading Kotlin CLI runtime v25.32.21...
+Downloading https://github.com/adoptium/temurin25-binaries/releases/download/
+  jdk-25.0.4.1+1/OpenJDK25U-jdk_x64_linux_hotspot_25.0.4.1_1.tar.gz
+```
+
+Kotlin CLI **自己下载了一份 JDK 25**，镜像里的 openjdk-17 从未被需要。
+
+**但仍然保留它**，理由是删除会引入一个**未被声明的依赖**：
+
+| | 保留 openjdk-17 | 删除它 |
+|---|---|---|
+| 依赖 | §3.1 清单内的主机 | 额外依赖 **`github.com`**（§3.1 **未列**） |
+| 断网时 | 正常 | **整条 CI 停摆**（JDK 在门禁之前下） |
+| 首次运行 | 快 | 多下数百 MB |
+| 镜像体积 | 大约 300 MB | 小 |
+
+「此刻 GitHub 可达」（001Q 实测 HTTP 200）**不构成长期保证** ——
+001K/N 时期的记录就是「`github.com` 不可达」。
+按 §3.4「不做 MITM、全程可达即用」的口径，
+**未声明的依赖等于没经过信任链评估的依赖**。
+
+⇒ R-30 子问题**已关闭**：openjdk-17 非必需，但保留。
 
 ---
 

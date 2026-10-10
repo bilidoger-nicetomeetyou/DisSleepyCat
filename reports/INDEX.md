@@ -19,6 +19,7 @@
 | [PROJECT-001H.md](PROJECT-001H.md) | PROJECT-001H | ARCH | 完成 | 2026-10-08 | **技术债清理与门禁加固：发现并修复 17 条假门禁（历时 7 阶段从未执行，指向不存在路径）、逐规则注入矩阵 287/287、执行器 7 处 fail-closed 守卫、DECISION-006 §6 落地（G05-060）、修好即抓出契约拼写缺陷、有效断言 268→287** |
 | [PROJECT-001I.md](PROJECT-001I.md) | PROJECT-001I | ARCH | 完成 | 2026-10-08 | **剩余工程债闭环：R-36 androidApp 委托（单 oracle 2 条新规则 + 改造前负向验证）、R-37 结构化输出（4 类掏空全部机械可检 + 逐脚本等价证明，5/10 部分闭环）、G11-140 扩到 checks/** + runner.py（三层 + 每层对照组）、pairwise 静态 0 对 + 动态 289/289；R-21 第 8 类（工具并发污染）实测并收口；新增 R-38** |
 | [PROJECT-001J.md](PROJECT-001J.md) | PROJECT-001J | ARCH | 完成 | 2026-10-08 | **R-37 全量闭环（11/11 掏空可检 + 10 脚本 × 30 场景等价证明）、R-38 真实权限实现（checkSelfPermission + GRANTED/DENIED 语义）、修复 PROJECT-001I 误删的 2 个生产函数（文件曾无法编译）、R-31 精确定位为 SNI 级封锁且工具覆盖机制无效、G05-072 AH1-AH6 结构守卫；新增 R-39** |
+| [PROJECT-001Q.md](PROJECT-001Q.md) | PROJECT-001Q | ARCH | 部分闭环 | 2026-10-10 | **会话核心落地：EasyTier **2 节点最小拓扑**（虚拟 IP **由 node_id 派生**、双向 ping 3/3、**直连 P2P**，判据取自 EasyTier 自己的 `PeerConnInfo.remote_addr` 而非从 ping 推断）；★ GitHub 实测**可达**（HTTP 200，与 001K/N 记录相反）；宿主无 `CAP_NET_ADMIN` → 节点改放容器；**Android 端不可行**（官方 35 资产无 Android CLI / 无 root / APK 是 Tauri GUI）；**PROJECT-002C mTLS 通道端到端成功**：绑定三输入两端**逐字节一致**（客户端独立重算并 require 比对），★ 抓到两处「我记错了」：JDK 的 `SSLSession` **没有** `exportKeyingMaterial`；**TLS 1.3 下两端 `getId()` 不同** → 改 TLS 1.2；responder 复用 `HandshakeEngine`，**未新增任何拒绝码**；server 测试 193→**208**；★ **间歇性 288/291 定位完成**：`--memory=4g` 稳定复现 **G04-001/002/009**（与 001M 同一批规则），`SUBKILL` 直接给出**信号 9 SIGKILL** —— 「间歇」是宿主内存压力的随机性，非规则问题；★ **我把真实 secret 泄漏进自己的报告，被 GATE-04 三处当场抓住**（我同文写下「先过 redact.sh」然后自己没做）；R-30 子问题**已回答**：删 `openjdk-17` 能跑（Kotlin 自下 JDK 25）但**不建议**（引入未声明的 GitHub 依赖）；真机 `hostSessionState` **仍 UNKNOWN**（Android 无法入网，拒用 `adb reverse` 当传输）；**未新增任何规则**，CR-017 未开 |
 | [PROJECT-001P.md](PROJECT-001P.md) | PROJECT-001P | ARCH | 部分闭环 | 2026-10-10 | **Android 身份降级 + 三项守卫补强：`IdentityPolicy`(SOFTWARE_FALLBACK/KEYSTORE_UNVERIFIED/STRONGBOX) 纯 JVM 决策，`degraded = !hasStrongBox`、`maySignAccountLevel` 仅 StrongBox 为 true（+9 测试，58→67）；`AndroidIdentityProvider` 走 Keystore EC P-256 → **同一份** `deriveNodeId`（无第二实现），私钥不出 Keystore、软件回退只在进程堆内；真机 OnePlus 5T/API 29：`nodeId=dsn:e6bd63...` **跨 3 次重启稳定**、`virtualIpv4=10.144.144.83` 在冻结网段、`KEYSTORE_UNVERIFIED`、FATAL 0；★ 真机首跑抓到 3 个我自己写的真实缺陷（`setDigests("SHA256")` 应为 `SHA-256` → **静默**退回软件密钥；`getOrNull()` 吃掉根因；`requireP256` 冲出 `obtain()` → `Application.onCreate` FATAL）；R-36/R-38 阻塞 ④ **部分解除**（nodeId 可派生，attestation/StrongBox/mTLS 仍未）；★ 实测缺口：删掉 F-2 修复在 Python≥3.13 上**门禁照样全绿**（G1 不敏感、CI 镜像正是 3.13）→ CR-016 **W11** 结构守卫，**R-39 家族第四次收紧**（docstring 里原文写着那行 glob，naive grep 会被注释满足），5 变异 + 1 反向检验全中；**未新增规则**（挂既有 `_engine_scan.py`/`G11-140`）；R-21 **12→13 类**（薄封装盖掉断言集，刻意不加守卫）；`ci-entry` 摘要首行 `SUBKILL=n TIMEOUT=n`（并发现 `self-test.sh` 原本**根本不落盘** JSON）；容器内 `--reproduce 3`（888 次求值）**仍未复现**间歇性 |
 | [PROJECT-001O.md](PROJECT-001O.md) | PROJECT-001O | ARCH | 部分闭环 | 2026-10-10 | **守卫加固与文档同步：`commit-safety.sh` 比索引而非工作树 + 本仓库 `pre-commit` hook 关掉 R-21 第 12 类（锁占用**阻断**、工作树漂移**仅告警**；8 场景 / 7 变异全命中，**CS10/CS11 是被变异逼出来补的**；端到端复刻 001N 事故后 `git commit` rc=1、HEAD 未变）；`eval_rule` 新增 `SUBKILL`/`TIMEOUT` 分类 —— 修正了「变异后 rc!=0 一律记 CAUGHT」导致基础设施抖动虚高通过率的问题；`--reproduce 5` 跑 1480 次求值 **0 次子进程异常、0 跨轮分歧** → 间歇性 288/291 **未复现、未定位**（但下次能第一眼定性）；规则 291→**296**；R-30 已实测满足（删 `openjdk-17` 仍 OPEN）；LEGAL-R07 清单完整性复核通过（0/12）；★ 被本项目自己的守卫抓 4 次（W8 吞错误 ×3、W6 结构化输出 ×1），另发现 G12-052 正则双重转义一直是坏的 |
 | [PROJECT-001N.md](PROJECT-001N.md) | PROJECT-001N | ARCH | 主体闭环 | 2026-10-10 | **会话核心下沉与容器自洽收口：`core-session` 新模块承载 server/src/{session,framework,identity}（1143 行，全 20 处 diff 只是 package 改名，零逻辑改动，server 193/193 原样通过）；amper 0.13.0 **无源码集逃生口**（三种布局都在 compileWasmJs 报 unresolved reference 'java'）→ 改独立模块；`SessionCoordinator` 现在**真的调用冻结相变表**；`server/module.yaml` 补 `mavenLocal` → **容器 `ci-entry.sh --with-self` EXIT=0，宿主与容器首次结论一致**；CR-014 AH9 覆盖 DisSleepyCatApplication.kt，R-39 覆盖 3/4→**4/4**，5 个注入用例全命中（其中 ③ 第一版未命中：`if (false) x = …` 子串仍匹配 → 锚定行首）；★ 严重事故：在注入运行期间 `git add -A` 把 G04 变异写进**冻结文件**，三处门禁分别抓到，已还原；R-21 增至 12 类；`hostSessionState` 仍未非 UNKNOWN（缺 node_id 上游）** |
@@ -54,6 +55,7 @@
 | 2026-10-08 | PROJECT-001E：新增 PROJECT-001E / 008a / 002 共 3 份；覆盖更新 017 / 006 / 005 / LEGAL-R07；135 测试 / 31 条风险 / 新增模块 `app/frontend-core` |
 | 2026-10-08 | **PROJECT-001F：新增 PROJECT-001F / 015 / 013 / 011 / 009 / GIT-001 共 6 份；DECISION-006/007；CR-008；门禁 274→284；注入自检 13→24；freeze.lock 54→57；git 首次提交** |
 | 2026-10-08 | PROJECT-001G / 001H / 001I / 001J：有效断言 268→**290**；逐规则注入矩阵 **290/290**；策略级注入 24→**53**；CR-009..CR-012；新增 R-34..R-39 |
+| 2026-10-10 | **PROJECT-001Q：2 节点 EasyTier 拓扑（直连 P2P，虚拟 IP 由 node_id 派生）+ mTLS 通道端到端（绑定三输入两端逐字节一致）+ **间歇性 288/291 定位完成（内存压力 -> SIGKILL，G04-001/002/009）** + R-30 子问题已回答；规则 296（**未新增**）、Kotlin 测试 260->**275**、`gate.sh` ALL GATES PASS；R-36/R-38 **仍 OPEN**（真机 UNKNOWN）** |
 | 2026-10-10 | **PROJECT-001P：Android 身份降级（PROJECT-003B，node_id 可派生且跨重启稳定）+ W11 结构守卫（CR-016，R-39 家族第四次收紧）+ R-21 第 13 类登记 + `ci-entry` SUBKILL 摘要；规则 296（**未新增**）、Kotlin 测试 251→**260**、宿主 `ci-entry --with-self` exit 0 / **11m51s**；R-36/R-38 阻塞 ④ 部分解除、仍 OPEN** |
 | 2026-10-10 | **PROJECT-001O：提交路径守卫（R-21 第 12 类）+ `eval_rule` SUBKILL 分类 + `--reproduce`；规则 291→296，宿主 `ci-entry.sh --with-self` exit 0 / 10m48s；`--reproduce 5`（1480 次求值）未复现间歇性；R-30 已实测满足；LEGAL 0/12** |
 | 2026-10-10 | **PROJECT-001N：core-session 承载会话核心（1143 行零逻辑改动）+ server/webApp 补 mavenLocal → **容器 ci-entry.sh --with-self EXIT=0**（宿主与容器首次一致）；CR-014 AH9 落地，R-39 覆盖 4/4，断言 291→292；R-21 增至 12 类（注入运行期间提交把变异写进冻结文件）；hostSessionState 仍未非 UNKNOWN** |
@@ -67,10 +69,11 @@
 |---|---|
 | 契约 | 12 个 / 234 message / 81 rpc / 12 service |
 | 缺席即契约 | 104 项 / 11 个 service |
-| 门禁 | 12 组 / **296 条规则** / **12/12 PASS**（CR-016 后；宿主 **exit 0 / 11m51s** + 容器 **exit 0**，两边结论一致）|
-| 注入自检 | **策略级 53 + 逐规则矩阵 296/296**（宿主 + 容器×3 轮全一致）；另有 **13 个行为自测场景**（提交守卫 8 + 子进程分类 5）|
+| 门禁 | 12 组 / **296 条规则** / **12/12 PASS**（CR-016 后；`gate.sh` ALL GATES PASS；宿主 `ci-entry --with-self` **exit 0 / 11m51s** + 容器 **exit 0**）|
+| 注入自检 | **策略级 53 + 逐规则矩阵 296/296**；另有 **13 个行为自测场景**（提交守卫 8 + 子进程分类 5）|
+| 降压复现（001Q）| `--memory=4g` 3 轮 -> **SUBKILL=3**（`G04-001/002/009`，**SIGKILL**）= 001M 间歇性的根因 |
 | 检查脚本专项负向验证 | **15/15**（L0 白名单 8 + 文案库 7）+ **9/9**（提交守卫 7 + 子进程分类 2）+ **6/6**（W11：5 变异 + 1 反向检验） |
-| Kotlin 测试 | **260/260**（`server` 193 + `frontend-core` **67**；宿主与容器一致） |
+| Kotlin 测试 | **275/275**（`server` **208** + `frontend-core` 67） |
 | CI 入口 | **4 阶段** fail-closed（…+ **Android 外壳编译**）；宿主 **exit 0 / 11m51s**；**容器 exit 0**；摘要首行含 `SUBKILL=n TIMEOUT=n`；闭包含 Maven **691** 坐标 + SDK 平台/工具链/许可证，镜像 2.15→**8.19 GB**；`timeout-minutes` **90** |
 | 状态棘轮 | 2 组：R-10 `MITIGATED` / R-07 `false`（**未被越权翻转**） |
 | R-10 | 35 断言（Python）+ **27 语义断言 / 9 拒绝用例**（Kotlin），差异为空 |
@@ -78,10 +81,10 @@
 | ADR | **14 ACCEPTED**（001–010, 015–018）/ 1 DRAFT（ADR-014，🔒 法务） |
 | DECISION | **8 条**（001–008） |
 | CHANGELOG | **CR-001..CR-016** |
-| 冻结面 | F-01…F-21 |
+| 冻结面 | F-01…F-21（001Q **未改任何冻结面**，CR-017 未开）|
 | 风险 | **33 条**（R-34..R-39 由 001H..001J 陆续登记；**R-21 累计 13 类** —— 001N 第 12 类「注入运行期间提交」001O 已补守卫；**001P 登记第 13 类「薄封装盖掉断言集」**） |
 | 任务卡 | PROJECT-002..017 —（同前） **002/006/007/008a/009/010/011/013/014/015/017 已完成**；016 依赖真机 |
-| git | **34 commits** / **~330 文件** / 泄漏命中 **0** |
+| git | **36 commits** / **~340 文件** / 泄漏命中 **0**（001Q 泄漏 secret 一次，被 GATE-04 抓住并脱敏）|
 | 模块 | **7 个**（001N 新增 `core-session`） |
 
 ## 未闭环事项（跨报告汇总）
@@ -158,6 +161,7 @@ reports/
 ├── PROJECT-001K.md           ★ 本地镜像与 CI 容器闭环（★ R-31 闭环；R-36/R-38 部分）
 ├── PROJECT-001L.md           ★ 阻塞闭环与待决裁决（F-1 追认 / F-2 修复 / timeout 90 / 服务桥接）
 ├── PROJECT-001M.md           ★ 会话集成与 CI 自洽化（触发会话建立 + CI 闭包 + CR-013）
+├── PROJECT-001Q.md           ★ 2 节点拓扑 + mTLS 通道 + 间歇性定位
 ├── PROJECT-001P.md           ★ Android 身份降级 + W11 + R-21 第13类
 ├── PROJECT-001O.md           ★ 守卫加固（R-21 第12类 + SUBKILL）与文档同步
 ├── PROJECT-001N.md           ★ 会话核心下沉 + 容器 EXIT=0 + CR-014（R-39 覆盖 4/4）
@@ -193,6 +197,21 @@ framework/docs/PROJECT-001J/04-gate-delta.md            门禁增量
 framework/docs/PROJECT-001J/05-risk-and-gates.md        风险与门禁刷新
 framework/docs/PROJECT-001J/baseline-scripts.txt        改造等价性基线（30 场景）
 tools/gate/checks/android-host-invariants.sh            Android 宿主结构与权限不变量
+
+--- PROJECT-001Q 配套文档 ---
+framework/docs/PROJECT-001Q/01-easytier-2node.md        2 节点拓扑 + 覆盖边界（不声称 NAT 穿透）
+framework/docs/PROJECT-001Q/02-mtls-channel.md          mTLS + 等效导出器（TLS 1.2）
+framework/docs/PROJECT-001Q/03-host-responder.md        responder（复用 HandshakeEngine）
+framework/docs/PROJECT-001Q/04-first-session.md         真机：未完成（据实）
+framework/docs/PROJECT-001Q/05-intermittent-pressure.md 降压复现：G04-001/002/009 SIGKILL
+framework/docs/PROJECT-001Q/06-r30-subquestion.md      R-30 子问题：能删但不建议
+framework/docs/PROJECT-001Q/07-gate-delta.md            未新增规则，CR-017 未开
+framework/docs/PROJECT-001Q/08-risk-and-gates.md        R-21 无新增 / R-36,R-38 仍 OPEN
+network/easytier/minimal-2node/{setup,up,verify,down,redact}.sh   2 节点编排 + 日志脱敏
+core-session/src/.../framework/WireCodec.kt            握手编解码（两端同一份）
+core-session/src/.../framework/TlsExporter.kt          会话导出器（TLS 1.2）
+server/src/mtls/MtlsResponder{,Main}.kt               应答器 / 客户端
+server/test/WireCodecAndBindingTest.kt                 +15 测试
 
 --- PROJECT-001P 配套文档 ---
 framework/docs/PROJECT-001P/01-android-identity.md  PROJECT-003B 身份降级 + 真机 3 个缺陷
