@@ -13,6 +13,7 @@ PROJECT-001H 的 `G11-140` 只扫描 `tools/gate/rules/*.yaml`。
 | W8 | `checks/*.sh` 不得吞错误（`\|\| true` 等） | 中间检查失败被 `\|\| true` 吞掉 |
 | W9 | `runner.py` / `injection-matrix.py` 必须 `ast.parse` 通过 | 文件被截断（PROJECT-001H H1 事故形态） |
 | W10 | `injection-matrix.py` 必须仍含两个判失败分支 | fail-closed 纪律被删 |
+| W11 | `rel_files()` 必须保留末位 `/**` 的补齐行 | F-2 修复被删，且 **Python>=3.13 上完全不可见** |
 
 ## 为什么 W6–W10 单独成一个文件
 
@@ -51,6 +52,7 @@ PROJECT-001H 的 `G11-140` 只扫描 `tools/gate/rules/*.yaml`。
 from __future__ import annotations
 
 import ast
+import re
 import pathlib
 import sys
 
@@ -103,6 +105,43 @@ def scan(root: pathlib.Path) -> list[str]:
             problems.append(
                 f"W9 {p.relative_to(root)}:{exc.lineno}: Python 语法错误 {exc.msg}"
                 f" —— 文件可能被截断（PROJECT-001H H1 事故形态）")
+
+    # --- W11: F-2 的 rel_files 补齐行不得被删 ---
+    #
+    # ## 为什么这条必须存在（PROJECT-001P 实测）
+    #
+    # F-2 的修法是在 `rel_files()` 里对末位 `/**` 再并一次 `glob(pattern + "/*")`。
+    # **删掉它在 Python >= 3.13 上完全不可见** —— 因为 3.13 起 `**` 本身就
+    # 包含文件，G1「末位 /** 全部命中非空」照样通过，门禁照样全绿。
+    # 而 CI 镜像正是 3.13 —— 于是「删掉修复」这一操作对 CI 是**静默**的，
+    # 只有回到 <3.13 的宿主上才会暴露（实测 3.11 上 14 个 pattern 变空、
+    # 7 个门禁作用域整体失效）。
+    #
+    # G1 是**行为**检查，但在 3.13 上它对这条退化**不敏感**；
+    # W11 是**结构**检查，补的就是这个盲区。
+    #
+    # ## 为什么必须锚定代码形态（R-39 家族）
+    #
+    # `runner.py` 的 `rel_files` **docstring 里原文写着**
+    # `显式追加 ROOT.glob(pattern + "/*") 后……`。
+    # 裸 grep `glob(pattern + "/*")` 会同时命中 docstring 与代码 ——
+    # 删掉代码后规则仍然 PASS，那就是又一次假守卫。
+    # 因此这里匹配 `^\s+files \|= ...` 这一**赋值语句形态**，
+    # docstring 里没有以 `files |=` 开头的那一行。
+    rel_files_fix = re.compile(
+        r'^\s+files\s*\|=\s*\{p\s+for\s+p\s+in\s+ROOT\.glob\(pattern\s*\+\s*"/\*"\)',
+        re.MULTILINE,
+    )
+    for rel in ("runner.py", "checks/glob-coverage.sh"):
+        f = gate / rel
+        if not f.is_file():
+            continue
+        if not rel_files_fix.search(f.read_text(encoding="utf-8")):
+            problems.append(
+                f"W11 {f.relative_to(root)}: rel_files() 缺少末位 /** 的补齐赋值"
+                f"（files |= {{p for p in ROOT.glob(pattern + \"/*\") …}}）"
+                f" —— F-2 修复被删；Python>=3.13 上不可见，<3.13 上"
+                f"会让 14 个 /** pattern 静默变空")
 
     # --- W10: fail-closed 纪律不得被删 ---
     im = gate / "injection-matrix.py"

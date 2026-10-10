@@ -306,6 +306,21 @@ expect_scan_fail "L3_W10" "W10 删掉 fail-closed 判失败分支" \
   "tools/gate/injection-matrix.py" \
   "s = s.replace('MUTATION_INEFFECTIVE', 'MUTATION_DISABLED')"
 
+# W11（F-2 的 rel_files 补齐行，PROJECT-001P / CR-016）
+#
+# 为什么这个反例**必须**存在：删掉补齐行在 Python >= 3.13 上
+# 对任何行为检查都**不可见**（3.13 起 `**` 本身含文件），
+# 而 CI 镜像正是 3.13。所以 W11 是唯一的守门人 ——
+# 若它自己也失效，就再没有任何东西能发现 F-2 被回退。
+#
+# 反例用的是「降级为注释」而不是「整行删除」：
+# `runner.py` 的 rel_files **docstring 里原文写着**那行 glob，
+# 整行删除后裸 grep 仍会命中注释 —— 那会验证成「另一种假守卫」。
+# 注释化则是 W11 必须抓住、而 naive grep 会漏掉的真实退化。
+expect_scan_fail "L3_W11" "W11 rel_files 补齐行被删（F-2 回退）" \
+  "tools/gate/runner.py" \
+  "s = s.replace(chr(10).join(['        if pattern.endswith(\"/**\"):','            files |= {p for p in ROOT.glob(pattern + \"/*\") if p.is_file()}','']), chr(10))"
+
 echo
 if [[ $fail -eq 0 ]]; then
   dsf_result_emit 0

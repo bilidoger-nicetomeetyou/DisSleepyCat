@@ -1,5 +1,7 @@
 package com.example.dissleepycat
 
+import com.example.dissleepycat.android.NodeIdentity
+import com.example.dissleepycat.core.framework.VirtualIpDeriver
 import com.example.dissleepycat.core.session.SessionState
 import com.example.dissleepycat.core.session.SessionStateMachine
 import com.example.dissleepycat.frontend.HostSessionState
@@ -69,6 +71,18 @@ import kotlinx.coroutines.launch
  */
 class SessionCoordinator(
     private val channelFactory: HostDependencies.ChannelFactory,
+    /**
+     * 本节点身份（PROJECT-003B）。
+     *
+     * 目前只用于**可观测性** —— 记录 `node_id` / `virtualIpv4` / 降级状态。
+     * 它**不**参与任何会话推进判定：会话推进只认冻结的 6 态相变表
+     * （`core-session` 的 `SessionStateMachine`）。
+     *
+     * 之所以现在就接进来而不是等会话通道可用时再说：身份派生与
+     * 会话建立是**两件独立的事**，后者今天走不通不代表前者不该被观测 ——
+     * 001N 的教训正是「没有身份就早退」让整条链路无法被验证。
+     */
+    private val localIdentity: NodeIdentity,
     private val onEstablished: (HostSessionState, PassiveLinkState) -> Unit,
     private val onUnavailable: (String) -> Unit,
 ) {
@@ -109,8 +123,11 @@ class SessionCoordinator(
         //（PROJECT-001M 真机上正是这样把 app 搞崩的。）
         if (peerNodeId.isEmpty()) {
             onUnavailable(
-                "本节点身份尚未派生（node_id 归 PROJECT-003 TEE），" +
-                    "暂无可寻址对等方",
+                "本节点身份已派生（${localIdentity.nodeId}，" +
+                    "virtualIpv4=${localIdentity.virtualIpv4}，" +
+                    "degraded=${localIdentity.decision.degraded}），" +
+                    "但尚无可寻址的**对等方**——对端 node_id 来自能力注册" +
+                    "（PROJECT-004），与本端身份无关",
             )
             return
         }
@@ -128,8 +145,12 @@ class SessionCoordinator(
             // PROJECT-001M 实测：只捕 NotImplementedError 时，
             // 一个 IllegalArgumentException 就足以 FATAL crash。
             // 但 CancellationException 必须原样抛出，否则协程取消失效。
+            // 对端的虚拟 IP 由**对端** node_id 确定性推导（ADR-004 F-10）。
+            // 这不是占位、也不是猜：与 server 侧 `VirtualIpDeriver` 同一份
+            // 代码（androidApp 依赖 core-session），两端必然一致。
+            val peerVirtualIpv4 = VirtualIpDeriver.derive(peerNodeId)
             val channel = try {
-                channelFactory.open(peerNodeId, VIRTUAL_IP_PLACEHOLDER)
+                channelFactory.open(peerNodeId, peerVirtualIpv4)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -174,14 +195,18 @@ class SessionCoordinator(
 
     companion object {
         /**
-         * 虚拟 IP 占位。
+         * 001N 留过一个 `VIRTUAL_IP_PLACEHOLDER = ""`，
+         * PROJECT-003B 把它**删掉**了。
          *
-         * 真实值由 `VirtualIpDeriver.derive(nodeId)` 从 node_id 确定性推导
-         * （ADR-004 F-10，必须落在 10.144.144.0/24）。这里之所以是占位，
-         * 是因为**本节点自己的 node_id 也来自 TEE 派生**（PROJECT-003），
-         * 拿不到 node_id 就无法推导。写死一个 IP 会违反确定性推导要求。
+         * 原因是它已经不再需要：身份可派生后，虚拟 IP 由
+         * `VirtualIpDeriver.derive(nodeId)` 直接算出（ADR-004 F-10）。
+         * 保留一个恒为空串的公开常量，等于给「忘了推导就传空」留后门 ——
+         * 那正是 001M 真机 FATAL 的直接成因。
+         *
+         * 顺带说明：`require(virtualIpv4.startsWith("10.144.144."))`
+         * 这道**冻结的网段检查**现在才第一次真正可能被执行到
+         * （此前永远在早退分支之前就返回了）。
          */
-        const val VIRTUAL_IP_PLACEHOLDER = ""
     }
 }
 

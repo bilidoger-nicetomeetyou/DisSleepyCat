@@ -2,6 +2,7 @@ package com.example.dissleepycat
 
 import android.app.Application
 import android.content.Context
+import com.example.dissleepycat.android.AndroidIdentityProvider
 import com.example.dissleepycat.frontend.HostSessionState
 import com.example.dissleepycat.frontend.IndicatorPolicy
 import com.example.dissleepycat.frontend.PassiveLinkState
@@ -106,8 +107,16 @@ class DisSleepyCatApplication : Application() {
         // PROJECT-001L 之后的状态：桥接已就位，但**没有人写状态** ——
         // `hostSessionState` 只能被读、从不能被推进。
         // SessionCoordinator 就是那个写的人，且只在会话**真的建立**时才写。
+        // --- 本节点身份（PROJECT-003B）--------------------------------------
+        //
+        // 在创建协调器**之前**派生，因为协调器要拿它做可观测性输出。
+        // `obtain()` 永不抛异常：Keystore 不可用时退回进程内软件密钥，
+        // 并把降级标记写进日志与后续 capability 声明。
+        val nodeIdentity = AndroidIdentityProvider.obtain()
+
         sessionCoordinator = SessionCoordinator(
             channelFactory = dependencies.channelFactory,
+            localIdentity = nodeIdentity,
             // 只有真的建立才推进状态。失败路径不进这里。
             onEstablished = { next, _ -> onSessionStateChanged(next) },
             onUnavailable = { reason ->
@@ -129,6 +138,12 @@ class DisSleepyCatApplication : Application() {
         // ⚠ 也不是"打开 app 就算会话已建立"：attemptSession 只**尝试**，
         //   失败时状态保持 UNKNOWN，前台服务不会起来
         //   （fail-closed 由 frontend-core 的测试钉住）。
+        // ⚠ peerNodeId 仍为空，且**必须**为空：
+        //   对端 node_id 来自能力注册/发现（PROJECT-004），本阶段没有
+        //   可寻址的对等方。填一个编造值会让会话建立建立在不存在的
+        //   节点上 —— 那比停在 UNKNOWN 危险得多。
+        //
+        //   本端身份**已可用**（见上），缺的只是「对端是谁」。
         sessionCoordinator?.attemptSession(peerNodeId = "")
     }
 

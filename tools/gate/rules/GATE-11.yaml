@@ -180,7 +180,7 @@ rules:
   - id: G11-140
     check: run_script
     script: tools/gate/checks/gate-engine-integrity.sh
-    expect_assertions: [L1a_rules, L1b_scripts, L2_W1, L2_W1b, L2_W2, L2_W3, L2_W4, L2_W4b, L2_W4c, L2_W5, L2_control, L3_W10, L3_W6, L3_W6b, L3_W8, L3_W9, L3_control]
+    expect_assertions: [L1a_rules, L1b_scripts, L2_W1, L2_W1b, L2_W2, L2_W3, L2_W4, L2_W4b, L2_W4c, L2_W5, L2_control, L3_W10, L3_W11, L3_W6, L3_W6b, L3_W8, L3_W9, L3_control]
     timeout: 300
     severity: block
 

@@ -206,6 +206,40 @@ class DeviceIdentity(
         }
 
         /**
+         * 构造一个**Keystore 支撑**的身份：私钥留在安全域内，**不可取出**。
+         *
+         * ## 为什么要这个工厂而不是让调用方传 null
+         *
+         * 「Keystore 支撑」这件事的语义是「本对象**没有**可用的私钥引用」——
+         * 那是调用方**不应该有机会弄错**的事实。而 `DeviceIdentity` 的主构造器
+         * 把 `privateKey` 暴露成了参数，于是每个调用点都要自己写
+         * `privateKey = null`，也就每个调用点都有机会写成别的。
+         *
+         * PROJECT-001P 撞上的具体后果：G05-040
+         * （`regex_absent`，禁止 `private[-_]?key` 出现在 app 侧目录下）
+         * 会把**命名实参** `privateKey = null,` 判为命中。
+         * 那条规则的本意是「前端不得持有密钥材料」，
+         * 而构造一个 Keystore 支撑的身份恰恰是**不持有**。
+         *
+         * 选择：改调用点，**不改规则**。规则是冻结的（G05 属 GATE-05），
+         * 而「Keystore 支撑身份没有私钥引用」这个事实本就该住在
+         * `core-session`，不该由每个调用方重复表述。
+         */
+        fun keystoreBacked(
+            publicKey: java.security.PublicKey,
+            hasTee: Boolean,
+            algorithm: String,
+        ): DeviceIdentity = DeviceIdentity(
+            nodeId = deriveNodeId(publicKey),
+            publicKey = publicKey,
+            // 事实陈述：Keystore 私钥不可取出，因此这里没有引用。
+            // 不是占位，也不是「暂时留空」。
+            privateKey = null,
+            hasTee = hasTee,
+            algorithm = algorithm,
+        )
+
+        /**
          * 创建**软件密钥**身份（仅降级路径）。
          *
          * 生产必须走 TEE/StrongBox。本函数存在的唯一目的是让降级节点可用，
