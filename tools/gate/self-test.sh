@@ -354,7 +354,14 @@ echo probe
 
 echo
 echo "== 逐规则注入矩阵（机械层，每条规则 1 个镜像注入） =="
-if "$PY" tools/gate/injection-matrix.py; then
+# 落盘 JSON：ci-entry.sh 的摘要要从里面读 SUBKILL / TIMEOUT 计数
+# （PROJECT-001P / F）。不落盘的话那个摘要**恒为 0** ——
+# 一个永远显示「正常」却其实没接数据源的指示灯，比没有更糟。
+#
+# 路径固定为 dsc-matrix-latest.json：不带时间戳，避免 tmp 里堆一串过期副本，
+# 也让 ci-entry 不必去猜「最近哪一份」。
+DSF_MATRIX_JSON="${DSF_MATRIX_JSON:-${TMPDIR:-/tmp}/dsc-matrix-latest.json}"
+if "$PY" tools/gate/injection-matrix.py --json "$DSF_MATRIX_JSON"; then
   pass=$((pass+1))
   echo "  [ok  ] 逐规则注入矩阵全部通过"
 else

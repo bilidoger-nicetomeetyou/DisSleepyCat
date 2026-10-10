@@ -127,6 +127,52 @@ if ! "$KOTLIN" build -m androidApp; then
   exit 1
 fi
 
+# --- 摘要：把「子进程异常」放在最显眼的位置（PROJECT-001P / F）-----------
+#
+# 为什么要单列：PROJECT-001M 的间歇性 288/291 里，失败条目 detail **为空**，
+# 而空 detail 恰恰是「子进程被信号杀」的典型形态 —— 被混在几百行日志里，
+# 没人会注意到。PROJECT-001O 加了 SUBKILL 分类，但**没人会翻到那一行**。
+#
+# 所以这里把它提到摘要里：正常时是 0（一眼扫过），非 0 时第一眼就能定性。
+#
+# 数据来源：注入矩阵每次运行都会落一份 JSON；本函数取最近一份。
+# 取不到不是错误（没跑注入矩阵时本就应有 0）—— 因此 fail-open 于**报告**，
+# 但绝不 fail-open 于**退出码**：退出码语义完全未变。
+subkill_summary() {
+  local json="$1" sk=0 to=0
+  if [[ -f "$json" ]] && command -v python3 >/dev/null 2>&1; then
+    read -r sk to < <(python3 - "$json" <<'PY'
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    print(0, 0); raise SystemExit
+sk = sum(1 for r in rows if str(r.get("cls")) == "SUBKILL"
+         or r.get("status") in ("SUBKILL", "BASELINE_SUBKILL"))
+to = sum(1 for r in rows if str(r.get("cls")) == "TIMEOUT"
+         or r.get("status") in ("TIMEOUT", "BASELINE_TIMEOUT"))
+print(sk, to)
+PY
+)
+  fi
+  printf '%s %s' "${sk:-0}" "${to:-0}"
+}
+
+# 数据源与 self-test.sh 落盘路径一致（DSF_MATRIX_JSON）。
+LAST_MATRIX_JSON="${DSF_MATRIX_JSON:-${TMPDIR:-/tmp}/dsc-matrix-latest.json}"
+
 echo "=============================================="
 echo " GATES PASS  (无豁免 / 无软失败通道)"
+if [[ -f "$LAST_MATRIX_JSON" ]]; then
+  read -r _sk _to <<<"$(subkill_summary "$LAST_MATRIX_JSON")"
+  echo " SUBKILL=${_sk}  TIMEOUT=${_to}   <- 子进程被信号杀/超时的次数"
+  if [[ "$_sk" != "0" || "$_to" != "0" ]]; then
+    echo " ⚠ 非 0：这不是「规则判了 FAIL」，而是**基础设施抖动**。"
+    echo "   规则: $LAST_MATRIX_JSON 的 cls/status 字段可定位到具体条目。"
+  fi
+else
+  # 「没跑」与「跑了且是 0」是两回事，必须分开说。
+  # 报 0 会让人以为检查过了。
+  echo " SUBKILL=n/a  TIMEOUT=n/a   <- 本次**未跑**注入矩阵（无 --with-self）"
+fi
 echo "=============================================="
