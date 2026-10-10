@@ -65,6 +65,46 @@ rules:
     literal: 'CR-001'
     severity: block
 
+  # --- 提交路径冻结面保护（PROJECT-001O / R-21 第 12 类）---
+  #
+  # 001N 事故：注入矩阵运行期间 `git add -A && git commit`，
+  # 把 G04 的注入变异提交进了冻结文件 easytier.frozen.params.yaml。
+  # REPO_MUTATION 锁防的是**注入实例之间**的并发，防不住「宿主在跑注入时提交」。
+  #
+  # 归属裁决（ARCH）：放 **GATE-12** 而非新建 GATE-13 —— 它守的正是
+  # 「冻结面完整性」这条不变量，与 G12-040 同族；而 GATE-13 会让
+  # 「门禁组数」这个对外数字从 12 变 13，成本大于收益（约束 25：
+  # 只补真实缺口，不为「看起来更严」而新增规则）。
+  #
+  # 本组规则的**行为**由 G12-050 的 expect_assertions 钉住 ——
+  # 那个列表在本文件里、而本文件被 G12-010 冻结，所以
+  # 「从守卫里删掉某个场景」会被 expect_assertions 比对直接抓到。
+  - id: G12-050
+    check: run_script
+    script: tools/gate/checks/commit-safety-selftest.sh
+    expect_assertions: [CS5_scenario_clean, CS6_scenario_staged_drift, CS7_scenario_live_lock, CS8_scenario_stale_lock, CS9_scenario_nonfrozen_only, CS10_scenario_frozen_dropped, CS11_scenario_empty_lock, CS12_scenario_index_drift_worktree_clean]
+    timeout: 300
+    severity: block
+
+  # hook 必须**真的调用**守卫，而不只是提到那个路径。
+  # R-39 家族纪律：匹配赋值形态，不匹配裸标识符（否则注释里写一句就满足）。
+  - id: G12-051
+    check: regex_present
+    files: [tools/ci/git-hooks/pre-commit]
+    pattern: '^guard="tools/gate/checks/commit-safety\.sh"$'
+    severity: block
+  - id: G12-052
+    check: regex_present
+    files: [tools/ci/git-hooks/pre-commit]
+    pattern: '^bash "\$guard" check$'
+    severity: block
+  # hook 不得自动修复 —— 自动修复本身就是二次事故的来源（约束 29）。
+  - id: G12-053
+    check: regex_present
+    files: [tools/ci/git-hooks/pre-commit]
+    pattern: '不做自动修复'
+    severity: block
+
   # --- R-10 / R-07 状态棘轮（PROJECT-001C 建立，PROJECT-001D CR-006 更新 R-10 侧）---
   # 这些规则断言"**当前**状态值"。改动任一值必须先走 FROZEN-CHANGE + 双签 +
   # CHANGELOG 记录 + 本组规则同步 —— 因此状态无法静默翻转。

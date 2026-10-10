@@ -199,3 +199,16 @@ rules:
     expect_assertions: [G1_recursive_patterns_nonempty, G2_total_coverage_floor]
     timeout: 120
     severity: block
+
+  # --- eval_rule 子进程分类（PROJECT-001O / B）---
+  #
+  # 001M 的间歇性 288/291：失败条目 detail **为空字符串**。空 detail 有两种
+  # 成因（规则判 FAIL 但无输出 / 子进程被信号杀），旧代码混为一谈，
+  # 导致每次复现都要靠人推断。新增 SUBKILL / TIMEOUT 分类后，
+  # **分类本身必须被验证** —— 否则又是一次「看起来写对了」的守卫
+  # （001M 的 AH7、001N 的 AH9 各踩过一次）。
+  - id: G11-160
+    check: run_script
+    script: tools/gate/checks/subkill-classification-test.sh
+    timeout: 120
+    severity: block

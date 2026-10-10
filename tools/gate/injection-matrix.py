@@ -46,6 +46,7 @@ import re
 import shutil
 import atexit
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -552,23 +553,60 @@ def sha(p: pathlib.Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def eval_rule(gate: str, rid: str) -> tuple[int, str]:
-    r = subprocess.run(
-        [sys.executable, str(ROOT / "tools/gate/runner.py"), "--gate", gate, "--rule", rid],
-        cwd=str(ROOT), capture_output=True, text=True, timeout=600,
-    )
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+# 单条规则的执行上限（秒）。做成模块常量而非字面量，是为了让 TIMEOUT 分类
+# **可被测试**：PROJECT-001O 的负向用例要验证「超时 -> TIMEOUT」，
+# 而 600 秒的等待会让那条用例实际上无法执行。
+EVAL_TIMEOUT = int(os.environ.get("DSF_EVAL_TIMEOUT", "600"))
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--gate", default=None)
-    ap.add_argument("--report-only", action="store_true")
-    ap.add_argument("--json", default=None, help="把矩阵写入该 JSON 路径")
-    a = ap.parse_args()
+def eval_rule(gate: str, rid: str) -> tuple[int, str, str]:
+    """跑一条规则，返回 (returncode, 输出, 分类)。
 
-    _mutex_acquire()
-    gate_files = ([RULES_DIR / f"{a.gate}.yaml"] if a.gate else sorted(RULES_DIR.glob("GATE-*.yaml")))
+    ## 为什么要分类（PROJECT-001O / B）
+
+    001M 观察到一次间歇性回归：同镜像两次跑出 291/291 与 288/291，
+    失败的三条 detail **是空字符串**。空 detail 有两种完全不同的成因：
+
+      ① 规则真的判了 FAIL，但没有任何输出（脚本被掏空 / 忘了 echo）
+      ② **子进程被信号杀掉** —— `subprocess.run` 在这种情况下
+         `returncode` 为**负数**（`-signum`），stdout/stderr 因为没写完而为空
+
+    旧代码只看 `rc != 0`，把两者混成 `BASELINE_FAIL`，
+    于是「进程被 SIGKILL/OOM 杀掉」被报成「规则坏了」——
+    要靠人推断才能定性，这就是间歇性 288/291 难定位的直接原因。
+
+    Python 的约定：`returncode < 0` 表示被 `-returncode` 号信号杀死。
+    因此新增 `SUBKILL` 分类，并在报告里与 `BASELINE_FAIL` 分开呈现。
+
+    另外 `timeout=600` 到点会抛 `TimeoutExpired`；旧代码**不捕获**它，
+    异常会直接冲出 `main()`，整个矩阵中途死掉、连已跑的结果都丢。
+    这里一并捕获为 `TIMEOUT`（fail-closed：算未通过，而不是让矩阵崩掉）。
+    """
+    try:
+        r = subprocess.run(
+            [sys.executable, str(ROOT / "tools/gate/runner.py"), "--gate", gate, "--rule", rid],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=EVAL_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, f"[TIMEOUT] 规则 {gate} {rid} 超过 {EVAL_TIMEOUT}s 未返回", "TIMEOUT"
+
+    out = (r.stdout or "") + (r.stderr or "")
+    if r.returncode < 0:
+        sig = -r.returncode
+        try:
+            name = signal.Signals(sig).name
+        except (ValueError, AttributeError):
+            name = f"SIG{sig}"
+        # 显式带上信号名与 PID 线索 —— 复现时第一眼就能定性，
+        # 不必再像 001M 那样靠「detail 为空」去猜。
+        detail = (f"[SUBKILL] 规则 {gate} {rid} 的子进程被信号 {sig} ({name}) 杀死；"
+                  f"输出长度 {len(out)}（空输出 + 非零退出码的典型形态）")
+        return r.returncode, detail + ("\n" + out if out else ""), "SUBKILL"
+    return r.returncode, out, ("OK" if r.returncode == 0 else "NONZERO")
+
+
+def run_once(gate_files, report_only: bool) -> list:
+    """跑一轮完整矩阵，返回 rows。"""
     rows = []
     for gf in gate_files:
         meta, rules = runner.load_rules(gf)
@@ -585,15 +623,25 @@ def main() -> int:
                 entry["detail"] = str(exc)
                 rows.append(entry)
                 continue
-            if a.report_only:
+            if report_only:
                 entry["status"] = "PLANNED"
                 rows.append(entry)
                 continue
 
             # --- 基线：变异前该规则必须 PASS ---
-            rc, out = eval_rule(gate, rid)
+            rc, out, cls = eval_rule(gate, rid)
             if rc != 0:
-                entry["status"] = "BASELINE_FAIL"
+                # 分类要分开：被信号杀掉与「规则判了 FAIL」是两回事，
+                # 混在一起会让间歇性 288/291 每次都要靠人推断成因。
+                if cls == "SUBKILL":
+                    entry["status"] = "BASELINE_SUBKILL"
+                    entry["cls"] = "SUBKILL"
+                elif cls == "TIMEOUT":
+                    entry["status"] = "BASELINE_TIMEOUT"
+                    entry["cls"] = "TIMEOUT"
+                else:
+                    entry["status"] = "BASELINE_FAIL"
+                    entry["cls"] = "NONZERO"
                 entry["detail"] = "变异前就 FAIL：" + " ".join(out.split())[:200]
                 rows.append(entry)
                 continue
@@ -626,13 +674,23 @@ def main() -> int:
                     rows.append(entry)
                     continue
 
-                rc, out = eval_rule(gate, rid)
-                if rc != 0:
+                rc, out, cls = eval_rule(gate, rid)
+                if cls in ("SUBKILL", "TIMEOUT"):
+                    # 进程被杀 / 超时**不是**「规则抓到了变异」的证据。
+                    # 旧代码在这里一律记 CAUGHT —— 那会把基础设施抖动
+                    # 计入门禁通过率，是虚高的来源。必须单列且算未通过。
+                    entry["status"] = "SUBKILL" if cls == "SUBKILL" else "TIMEOUT"
+                    entry["cls"] = cls
+                    entry["detail"] = ("变异后子进程异常终止，**不能**据此判定规则抓到了变异："
+                                       + " ".join(out.split())[:200])
+                elif rc != 0:
                     fl = [ln.strip() for ln in out.splitlines() if "[FAIL]" in ln]
                     entry["status"] = "CAUGHT"
+                    entry["cls"] = "NONZERO"
                     entry["detail"] = fl[0][:160] if fl else ""
                 else:
                     entry["status"] = "NOT_CAUGHT"
+                    entry["cls"] = "OK"
                     entry["detail"] = "变异生效但规则仍 PASS —— 该规则恒真"
             finally:
                 for p, b in backups.items():
@@ -661,28 +719,105 @@ def main() -> int:
 
             rows.append(entry)
             print(f"  [{entry['status']:>20s}] {gate} {rid}  {entry['strategy']}", flush=True)
+    return rows
+
+
+def summarize(rows, json_path=None) -> int:
+    covered = [r for r in rows if r["status"] == "CAUGHT"]
+    bad = [r for r in rows if r["status"] not in ("CAUGHT", "NEEDS_MANUAL")]
+    manual = [r for r in rows if r["status"] == "NEEDS_MANUAL"]
+    # 分类直方图 —— 让「被信号杀掉」与「规则判 FAIL」在报告里一眼可分。
+    hist: dict = {}
+    for r in rows:
+        hist[r["status"]] = hist.get(r["status"], 0) + 1
+    print()
+    print(f"逐规则注入矩阵: 总 {len(rows)} 条")
+    print(f"  被捕获          {len(covered)}")
+    print(f"  需人工用例      {len(manual)}")
+    print(f"  未通过          {len(bad)}")
+    print(f"  状态分布        {'  '.join(f'{k}={v}' for k, v in sorted(hist.items()))}")
+    for r in bad:
+        print(f"    !! {r['gate']} {r['id']} {r['status']} {r['detail']}")
+    for r in manual:
+        print(f"    ?? {r['gate']} {r['id']} [{r['check']}] {r['detail']}")
+    if json_path:
+        pathlib.Path(json_path).write_text(
+            __import__("json").dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 1 if bad else 0
+
+
+def report_divergence(runs) -> None:
+    """--reproduce 的核心：报告**哪几条规则在多轮之间结果不一致**。
+
+    001M 的间歇性 288/291 之所以难定位，是因为只有「总数 288」这一个数字，
+    没人知道是哪三条、两次之间差在哪。有了 SUBKILL 分类 + 本函数，
+    复现时能直接打印出「G04-001 第 2 轮 SUBKILL、第 3 轮 CAUGHT」。
+    """
+    if len(runs) < 2:
+        return
+    keys = [f"{r['gate']} {r['id']}" for r in runs[0]]
+    print()
+    print("=" * 72)
+    print(f"跨轮一致性（{len(runs)} 轮）")
+    print("=" * 72)
+    diverged = 0
+    for i, k in enumerate(keys):
+        seq = [runs[j][i]["status"] for j in range(len(runs))]
+        if len(set(seq)) == 1:
+            continue
+        diverged += 1
+        print(f"  [DIVERGE] {k}")
+        for j, st in enumerate(seq, 1):
+            print(f"      第 {j} 轮: {st}")
+        # 把最后一轮的 detail 完整打出来 —— 001M 缺的正是这个
+        print(f"      最后一轮 detail: {runs[-1][i]['detail'][:600]!r}")
+    total = len(keys)
+    if diverged == 0:
+        print(f"  {total} 条规则在 {len(runs)} 轮中结果完全一致（无间歇性）")
+    else:
+        print(f"  {diverged}/{total} 条规则跨轮结果不一致 —— 间歇性已定位到具体规则")
+    # 分类统计：哪几轮的失败是 SUBKILL
+    for j, rr in enumerate(runs, 1):
+        sk = [f"{r['gate']} {r['id']}" for r in rr if r.get("cls") == "SUBKILL"]
+        to = [f"{r['gate']} {r['id']}" for r in rr if r.get("cls") == "TIMEOUT"]
+        if sk or to:
+            print(f"  第 {j} 轮: SUBKILL={len(sk)} {sk}  TIMEOUT={len(to)} {to}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--gate", default=None)
+    ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--json", default=None, help="把矩阵写入该 JSON 路径")
+    ap.add_argument("--reproduce", type=int, default=1, metavar="N",
+                    help="连续跑 N 轮并报告跨轮不一致的规则（PROJECT-001O：为定位间歇性 288/291）")
+    a = ap.parse_args()
+
+    _mutex_acquire()
+    gate_files = ([RULES_DIR / f"{a.gate}.yaml"] if a.gate else sorted(RULES_DIR.glob("GATE-*.yaml")))
 
     if a.report_only:
-        for r in rows:
+        for r in run_once(gate_files, True):
             print(f"{r['gate']} {r['id']} {r['check']} {r['status']} {r['detail']}")
-    else:
-        covered = [r for r in rows if r["status"] == "CAUGHT"]
-        bad = [r for r in rows if r["status"] not in ("CAUGHT", "NEEDS_MANUAL")]
-        manual = [r for r in rows if r["status"] == "NEEDS_MANUAL"]
-        print()
-        print(f"逐规则注入矩阵: 总 {len(rows)} 条")
-        print(f"  被捕获          {len(covered)}")
-        print(f"  需人工用例      {len(manual)}")
-        print(f"  未通过          {len(bad)}")
-        for r in bad:
-            print(f"    !! {r['gate']} {r['id']} {r['status']} {r['detail']}")
-        for r in manual:
-            print(f"    ?? {r['gate']} {r['id']} [{r['check']}] {r['detail']}")
-        if a.json:
-            pathlib.Path(a.json).write_text(
+        return 0
+
+    runs = []
+    for n in range(1, max(1, a.reproduce) + 1):
+        if max(1, a.reproduce) > 1:
+            print()
+            print("#" * 72)
+            print(f"# 第 {n}/{a.reproduce} 轮")
+            print("#" * 72)
+        rows = run_once(gate_files, False)
+        runs.append(rows)
+        # 中间轮也落盘一份，崩了也不至于什么都看不到
+        if a.json and max(1, a.reproduce) > 1:
+            pathlib.Path(a.json).with_suffix(f".run{n}.json").write_text(
                 __import__("json").dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
-        return 1 if bad else 0
-    return 0
+
+    rc = summarize(runs[-1], a.json)
+    report_divergence(runs)
+    return rc
 
 
 if __name__ == "__main__":

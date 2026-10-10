@@ -1087,3 +1087,146 @@ PROJECT-001L 发现的「hostSessionState 恒为 UNKNOWN」会原样回归，
 | SEC | SEC-013 | **APPROVE** | 收紧方向；不削弱任何既有检查；`attemptSession(` 是 R-36/R-38 可验证性的前提 |
 
 **计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+---
+
+## CR-015 —— 提交路径守卫 + 子进程异常分类（PROJECT-001O）
+
+**类型**：`ADDITIVE_GUARD`（两组）
+**触发**：PROJECT-001O（交付 A、B）
+**签署**：ARCH + SEC 双签（见第六节）
+
+### 一、背景：R-21 第 12 类
+
+PROJECT-001N 发生一次真实事故：后台 `ci-entry.sh --with-self` 的注入矩阵
+正在改写仓库文件时执行了 `git add -A && git commit`，
+G04 的注入变异（`default_allowed: true`）被提交进**冻结文件**
+`network/easytier/easytier.frozen.params.yaml`。
+
+已有的 `REPO_MUTATION` 锁防的是**两个注入实例互相污染**，防的是**并发**；
+提交不是注入实例、不会去抢那把锁。
+⇒ **锁只防并发，不防「宿主在跑注入时提交」。**
+
+### 二、A 组：提交路径守卫
+
+新增 `tools/gate/checks/commit-safety.sh`（check 模式）+ 本仓库
+`.git/hooks/pre-commit`（受版本管理的源在 `tools/ci/git-hooks/pre-commit`）。
+
+比的是**索引**（`git show :<path>`）而不是工作树 ——
+`git commit` 写进历史的正是索引内容，比工作树会在最关键的那一刻失效。
+
+| 检查 | 语义 | 决策 |
+|---|---|---|
+| CS1 | `REPO_MUTATION` 锁被**活进程**持有 | **阻断** |
+| CS2 | 冻结文件的**暂存区**摘要 ≠ `freeze.lock` | **阻断** |
+| CS3 | 冻结文件**工作树**脏但索引干净 | **仅告警** |
+
+**锁占用为什么阻断而不是告警**：在注入期间提交正是 001N 的事故形态；
+而陈旧锁会被自动回收（CS8 覆盖），所以阻断不会把人逼到 `--no-verify`。
+
+**工作树漂移为什么只告警**：索引干净时这次提交不会污染历史，阻断是错的
+（合法 FROZEN-CHANGE 流程中该状态是瞬态的）；但它正是下一次
+`git add -A` 的原料，所以必须显式提醒。
+
+### 三、A 组的场景与负向验证（8 场景 / 7 变异）
+
+`tools/gate/checks/commit-safety-selftest.sh` 在临时沙箱里**真跑 git**：
+
+| 场景 | 语义 |
+|---|---|
+| CS5 | 无漂移无锁 -> 放行 |
+| CS6 | 暂存区漂移（001N 的确切形态）-> 阻断 |
+| CS7 | 活锁占用 -> 阻断 |
+| CS8 | 陈旧锁（持有者已死）-> 回收并放行 |
+| CS9 | 只动非冻结文件 -> 放行（不误伤） |
+| CS10 | 冻结文件被移出索引 -> 阻断 |
+| CS11 | `freeze.lock` 解析不出条目 -> 阻断（fail-closed） |
+| CS12 | 暂存区脏但工作树已还原 -> **仍阻断**（钉住「比索引」这个决定） |
+
+**CS10 / CS11 是被负向验证逼出来的** —— 写出来之前并不存在：
+M4（冻结缺失不阻断）与 M7（空 lock 放行）两个变异**漏过**，
+补上场景后才抓住。M5（陈旧锁不回收）同样漏过，
+CS8 因此从「只看退出码」强化为「断言锁目录真的消失」。
+
+| 变异 | 结果 |
+|---|---|
+| M1 冻结漂移不阻断 | ✅ 抓到 |
+| M2 锁占用不阻断 | ✅ 抓到 |
+| M3 摘要比对恒真 | ✅ 抓到 |
+| M4 冻结文件缺失不阻断 | ✅ 抓到（补 CS10 后） |
+| M5 陈旧锁不回收 | ✅ 抓到（强化 CS8 后） |
+| M6 改比工作树而非索引 | ✅ 抓到（CS12 + CS10） |
+| M7 空 `freeze.lock` 放行 | ✅ 抓到（补 CS11 后） |
+
+**端到端**：复刻 001N 事故（注入变异 + `git add -A`）后
+`git commit` 返回 **rc=1**、HEAD 未变。
+
+### 四、B 组：`eval_rule` 子进程分类
+
+新增 `SUBKILL`（`returncode < 0`，即被 `-N` 号信号杀死）与 `TIMEOUT`
+（`TimeoutExpired`），并保留 `BASELINE_FAIL` / `MUTATION_INEFFECTIVE` /
+`NOT_CAUGHT` 既有语义。
+
+001M 的间歇性 288/291 之所以难定位：失败条目 detail **为空字符串**，
+而空 detail 有两种成因（规则判 FAIL 但无输出 / 子进程被杀），
+旧代码只看 `rc != 0`，两者混为一谈。
+
+**一处关键修正**：变异后的 `rc != 0` 旧代码一律记 `CAUGHT`。
+子进程被杀**不是**「规则抓到了变异」的证据，
+那种情况现在单列为 `SUBKILL` / `TIMEOUT` 且**算未通过** ——
+否则基础设施抖动会计入门禁通过率。
+
+`injection-matrix.py` 新增 `--reproduce N`：连跑 N 轮并打印
+**跨轮不一致的具体规则**（001M 缺的正是这个 ——
+当时只有「总数 288」一个数字，没人知道是哪三条）。
+
+`eval_rule` 的 `timeout` 由字面量 600 抽成 `EVAL_TIMEOUT`
+（可用 `DSF_EVAL_TIMEOUT` 覆盖），使 TIMEOUT 分类**可被测试** ——
+否则那条负向用例要等 10 分钟，实际上等于没有。
+
+### 五、B 组的负向用例（5 条，2 变异）
+
+`tools/gate/checks/subkill-classification-test.py`：把 `ROOT` 指向临时沙箱，
+沙箱里放**真的** `runner.py` 桩（自杀 / 非零退出 / 挂死）。
+**不 monkeypatch `subprocess.run`** —— 那样测的是 mock 不是代码。
+
+| 用例 | 期望 | 结果 |
+|---|---|---|
+| U1 自杀 SIGKILL（rc=-9） | SUBKILL | ✅ |
+| U2 正常非零退出（rc=1） | NONZERO | ✅ |
+| U3 挂死超时 | TIMEOUT | ✅ |
+| U4 正常退出（rc=0） | OK | ✅ |
+| U5 自杀 SIGTERM（rc=-15） | SUBKILL | ✅ |
+
+变异：`if r.returncode < 0:` -> `if False:` → ✅ 抓到（U1/U5 失败）；
+`except subprocess.TimeoutExpired:` -> `except ValueError:` → ✅ 抓到（异常冲出）。
+
+### 六、断言数与影响
+
+| 指标 | CR-014 后 | **CR-015 后** |
+|---|---|---|
+| 规则数 | 291 | **296**（+5：G12-050/051/052/053、G11-160） |
+| 门禁组数 | 12 | **12**（未新建 GATE-13，见下） |
+| 新增检查点 | — | **9**（CS1–CS3 实跑、CS5–CS12 自测、SK1） |
+| 逐规则注入矩阵 | 291/291 | 待复跑（CR-015 后规则集变化） |
+| `freeze.lock` | 57 | 57（`tools/gate/checks/` 不在冻结区） |
+
+**归属裁决（ARCH）**：新规则放 **GATE-12** 而非新建 GATE-13。
+它守的正是「冻结面完整性」，与 G12-040 同族；
+而 GATE-13 会让「门禁组数」这个对外数字从 12 变 13，
+成本大于收益（约束 25：只补真实缺口，不为「看起来更严」而新增规则）。
+
+**冻结面影响**：`tools/gate/rules/GATE-12.yaml`、`GATE-11.yaml` 变化
+⇒ 由 G12-010 覆盖，`freeze.lock` 已刷新。
+`tools/gate/checks/` **不在**冻结区（既有惯例），因此守卫脚本本身
+未纳入哈希锁；`expect_assertions` 列表在**已冻结**的规则文件里，
+所以「从守卫里删掉某个场景」仍会被抓到。
+
+### 七、签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-014 | **APPROVE** | 补 R-21 第 12 类的真实缺口；8 场景 + 7 变异全部有效；未新建 GATE 组 |
+| SEC | SEC-014 | **APPROVE** | 收紧方向；不削弱任何既有检查；CS11 让「冻结面为空」必须阻断 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。

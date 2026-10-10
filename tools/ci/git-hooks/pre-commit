@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# PROJECT-001O / R-21 第 12 类：提交路径守卫（本仓库专用，不安装到 git 全局）
+#
+# 安装方式（一次性；也可由 tools/ci/install-git-hooks.sh 完成）：
+#   cp tools/ci/git-hooks/pre-commit .git/hooks/pre-commit
+#   chmod +x .git/hooks/pre-commit
+#
+# 为什么需要它（001N 真实事故）：
+#   在注入矩阵正在改写仓库文件时执行 `git add -A && git commit`，
+#   G04 的注入变异（default_allowed: true）被提交进了**冻结文件**
+#   network/easytier/easytier.frozen.params.yaml。
+#   注入矩阵持有的 REPO_MUTATION 锁防的是**两个注入实例互相污染**，
+#   提交根本不是注入实例、不会去抢那把锁 —— 锁只防并发，
+#   不防「宿主在跑注入时提交」。
+#
+# 本 hook **只读**：发现问题就阻断并给出指引，绝不自动修复
+# （约束 29：自动修复本身就是二次事故的来源）。
+#
+# 依赖仅 git / bash / sha256sum（约束 29）。
+set -uo pipefail
+
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$repo_root" || exit 0
+
+guard="tools/gate/checks/commit-safety.sh"
+
+# 守卫脚本自身不存在时不静默放行 —— 那是「守卫被删掉就没人管」的经典形态。
+# 但首次引入本 hook 时守卫可能还没入库，此时只提醒不阻断（此时暂存区必然是干净的）。
+if [[ ! -f "$guard" ]]; then
+  # 没有暂存内容时没什么可保护的（首次引入本 hook 的那一刻就是这种状态）。
+  if ! git diff --cached --name-only 2>/dev/null | grep -q .; then
+    echo "WARN: $guard 不存在，且当前无暂存内容，提交已放行。" >&2
+    exit 0
+  fi
+  echo "FAIL: $guard 不存在，无法校验冻结面。提交被阻断。" >&2
+  echo "如何修：git checkout -- $guard，或按 PROJECT-001O 报告重新落地该守卫。" >&2
+  exit 1
+fi
+
+bash "$guard" check
+rc=$?
+if [[ "$rc" != "0" ]]; then
+  echo "" >&2
+  echo "提交被 .git/hooks/pre-commit 阻断（R-21 第 12 类守卫）。" >&2
+  echo "本 hook 不做自动修复 —— 请按上面的指引人工处理。" >&2
+fi
+exit "$rc"
