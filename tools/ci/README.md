@@ -24,7 +24,7 @@
 | `protoc` | `libprotoc 36.2` | `tools/ci/vendor/protoc`（COPY） | `fetch-tools.sh` 按 `--version` **精确匹配**后才暂存 |
 | `buf` | `1.73.0` | `tools/ci/vendor/buf`（COPY） | 同上 |
 | `gradle` | `9.5.0` | `tools/ci/vendor/gradle-9.5.0-bin.zip`（COPY） | Dockerfile 构建期 `unzip` + `.ok` 标记 |
-| JDK | OpenJDK `17.0.20` | Debian bookworm `openjdk-17-jdk-headless` | R-30 要求镜像自带 |
+| JDK | OpenJDK `17.0.20` | Debian bookworm `openjdk-17-jdk-headless` | R-30 要求镜像自带（见 §2.1） |
 | `adb` | `1:29.0.6-28` | Debian bookworm `adb` | **不用** Google platform-tools zip（不可达） |
 | Kotlin Toolchain | `0.13.0` | 由仓库内 `./kotlin` 自举 | 与仓库一致 |
 
@@ -32,6 +32,35 @@
 版本可复核。若 Dockerfile 在构建时才下载，就存在「镜像构建于 T1、跑门禁于
 T2、T2 时上游已换版本」的时间差，日志里的版本与镜像标签就对不上。
 `fetch-tools.sh` 会在版本**不精确匹配**时直接失败，而不是「用相近版本凑合」。
+
+---
+
+## 2.1 R-30 复核结论（PROJECT-001O）
+
+R-30 的原文要求是：**CI 阶段 4 依赖 JVM + `./kotlin`，
+镜像不提供则 `ci-entry.sh` 以 `exit 2` 失败**（设计上的 fail-closed）。
+PROJECT-001D 记录它的症状风险：「门禁坏了」与「环境没配好」两种情况
+会给出**相同症状**，因此要求在文档里区分。
+
+| 复核项 | 结论 |
+|---|---|
+| R-30 是否满足 | ✅ **已实测满足**。PROJECT-001N 容器内 `ci-entry.sh --with-self` **EXIT=0**，阶段 4（server 193/193 + frontend-core 58/58 + Android 外壳编译）全部跑完 |
+| 「两种 exit 2 可区分」是否落实 | ✅ §5 的 `selftest` 入口会打印 `--- 阶段 4/4: ... ---`；未找到运行器时打印 `exit 2` 并给出修复指引（`tools/gate/ci-entry.sh:80-84`） |
+| 镜像里的 `JAVA_HOME` | `/usr/lib/jvm/java-17-openjdk-amd64`，`PATH` 亦指向它（容器内 `java -version` 实测 `17.0.20.1`） |
+
+### ⚠ 一个**仍然开放**的问题（不要当成已解决）
+
+PROJECT-001K 的 `04-docker-runner.md` 记了一个开放问题：
+
+> `openjdk-17` 实际未被使用（约 300 MB）——Kotlin Toolchain 自带 JDK 25。
+> **建议下一步复核**：若 R-30 可由「Kotlin Toolchain 自举 JDK」满足，可删掉它。
+
+**PROJECT-001O 没有回答这个问题，也没有回答它的能力**：
+判定它需要「把 `JAVA_HOME` 指向别处再跑一次阶段 4」，
+而那会改动镜像构建参数并触发一次完整复跑，不在本次授权范围内。
+
+⇒ 结论：**R-30 已满足；「能否删除 `openjdk-17`」仍 OPEN。**
+删它属于减重决策，应单独立项、实测后再说。
 
 ---
 
@@ -258,6 +287,72 @@ runner 检出的工作副本与镜像内烘焙的 `/opt/dsc` **不是同一份**
    它会尝试 GitHub Releases（本网络不可达）并 fail-closed 报错。
 4. **镜像不是安全边界**。它是 CI 环境，不是不可信代码执行沙箱。
    需要沙箱语义时另建（模块进程级沙箱仍是未闭环的 R-12）。
+5. **⚠ 改了冻结文件必须重建镜像**（PROJECT-001N 实测，第三次被 GATE-12 拦下）。
+   镜像里的 `/opt/dsc` 是**仓库副本**，它与 `framework/freeze/freeze.lock`
+   的关系和宿主一样刚性。PROJECT-001N 修完冻结文件后直接跑容器，
+   `G12-040` 立刻报「冻结文件被改动」—— 因为镜像是**修复前**的提交构建的。
+   与 §7.2 呼应：注入式自检在镜像内改的是副本，不会污染宿主；
+   但**镜像本身也会过期**，且过期的方式与宿主不同（宿主脏工作树，镜像旧哈希）。
+   ⇒ 口径：**任何提交之后要验容器，必须先 `docker build`**。
+
+---
+
+## 7.5 提交路径守卫（PROJECT-001O）
+
+镜像里的注入式自检会临时改写 `/opt/dsc` 的文件副本。
+宿主上同样有一份 `REPO_MUTATION` 锁，但那只防**两个注入实例并发**，
+防不住「有人在注入跑着的时候 `git add -A && git commit`」
+—— PROJECT-001N 的真实事故形态。
+
+守卫落在两处（源码都在仓库里，受版本管理）：
+
+```
+tools/gate/checks/commit-safety.sh          check 模式（比对暂存区 + 注入锁）
+tools/gate/checks/commit-safety-selftest.sh 8 个行为场景（沙箱内真跑 git）
+tools/ci/git-hooks/pre-commit               受版本管理的 hook 源
+.git/hooks/pre-commit                       本仓库实际安装位置（非全局）
+```
+
+安装 / 更新：
+
+```bash
+cp tools/ci/git-hooks/pre-commit .git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+```
+
+镜像里**不需要**装 hook：容器只跑门禁，不产生提交。
+但 §7.5 的守卫逻辑在镜像内同样生效 —— `ci-entry.sh` 的注入阶段
+本来就已经持有 `REPO_MUTATION` 锁，不存在「容器里提交」这条路径。
+
+---
+
+## 7.6 复跑注入矩阵：`--reproduce`（PROJECT-001O）
+
+PROJECT-001M 观察到**间歇性**回归：同一镜像两次跑出 `291/291` 与 `288/291`，
+失败条目 detail 为**空字符串**。空 detail 有两种成因
+（规则判 FAIL 但无输出 / 子进程被信号杀），旧代码只看 `rc != 0`，
+两者混为一谈，只能靠人推断。
+
+```bash
+# 连跑 5 轮，并打印**跨轮不一致的具体规则**
+docker run --rm dsf-gates:001O selftest   # 镜像内入口已含 --reproduce 5
+
+# 或在宿主上
+python3 tools/gate/injection-matrix.py --reproduce 5 --json /tmp/repro.json
+```
+
+输出新增：
+
+| 字段 | 含义 |
+|---|---|
+| `BASELINE_SUBKILL` | 变异前该规则的子进程被信号杀死 |
+| `SUBKILL` | 变异后子进程被信号杀死 —— **不算**「规则抓到了变异」 |
+| `TIMEOUT` | 单条规则超过 `EVAL_TIMEOUT`（默认 600s，可用 `DSF_EVAL_TIMEOUT` 覆盖） |
+| `状态分布` | 直方图，一眼分清「被信号杀」与「规则判 FAIL」 |
+| `跨轮一致性` | 哪几条规则在 N 轮之间结果不同，逐轮列出 |
+
+⚠ **不要在 `--reproduce` 运行期间执行 `git add -A` / `git commit`**
+（这正是 PROJECT-001N 的事故；R-21 第 12 类的守卫正是为此而立）。
 
 ---
 
