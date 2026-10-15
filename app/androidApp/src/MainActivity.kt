@@ -8,7 +8,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.example.dissleepycat.android.AndroidIdentityProvider
 import com.example.dissleepycat.frontend.PermissionSequencer
 import com.example.dissleepycat.frontend.SurfaceKind
 
@@ -70,13 +77,91 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            HostSurface(
-                // 非模态表面：首启告知与降级说明都走内联状态
-                surfaceKind = SurfaceKind.INLINE_STATUS,
-                disclosure = nextDisclosure(),
-                degradationNote = sequencer.degradationNote(),
-                onRequestPermissions = ::requestPermissionsOnce,
-            )
+            Column(modifier = Modifier.fillMaxSize()) {
+                HostSurface(
+                    // 非模态表面：首启告知与降级说明都走内联状态
+                    surfaceKind = SurfaceKind.INLINE_STATUS,
+                    disclosure = nextDisclosure(),
+                    degradationNote = sequencer.degradationNote(),
+                    onRequestPermissions = ::requestPermissionsOnce,
+                )
+                // CARD-ANDROID-NET-001B：虚拟网接入的**用户可见**入口。
+                // 这是产品自身控件，不是调试后门 —— 无 hidden extra、
+                // 无仅 debug 生效的分支、DscVpnService 保持 exported=false。
+                VpnNetControl(
+                    state = vpnState,
+                    onStart = ::onStartVpn,
+                )
+            }
+        }
+    }
+
+    /** 虚拟网接入的当前状态（内联显示，非模态）。 */
+    private var vpnState by mutableStateOf("未启动")
+
+    private val vpnConsent = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { r ->
+        // 用户同意（RESULT_OK）后才能真正启动；否则按 fail-closed 不启动。
+        if (r.resultCode == RESULT_OK) {
+            vpnState = "已授权，正在启动…"
+            launchVpn()
+        } else {
+            vpnState = "用户未授权 VPN —— 虚拟网未建立（fail-closed）"
+        }
+    }
+
+    /**
+     * 启动入口：先取带外物料（缺失则拒绝），再检测是否需要用户授权。
+     *
+     * 顺序有意义：**先校验物料再申请授权** —— 否则用户点完同意，
+     * 才发现没有 secret，等于白让他做一次决定。
+     */
+    private fun onStartVpn() {
+        val cfg = NetConfig.load(this)
+        if (cfg == null) {
+            vpnState = "缺少带外网络物料（filesDir/net.conf）—— 拒绝启动，不使用默认值"
+            return
+        }
+        val id = localNodeId() ?: run {
+            vpnState = "设备身份尚未就绪，无法派生 node_id"
+            return
+        }
+        val consent = VpnNetCoordinator.consentIntent(this)
+        if (consent != null) {
+            vpnState = "请在系统弹窗中确认授权 VPN"
+            vpnConsent.launch(consent)
+            return
+        }
+        vpnState = "启动中…"
+        launchVpn()
+    }
+
+    private fun launchVpn() {
+        val cfg = NetConfig.load(this) ?: run {
+            vpnState = "物料缺失"
+            return
+        }
+        val id = localNodeId() ?: run {
+            vpnState = "设备身份尚未就绪"
+            return
+        }
+        val err = VpnNetCoordinator.start(this, id, cfg.netName, cfg.netSecret, cfg.peers)
+        vpnState = if (err == null) {
+            "已请求启动，等待 tun 就绪"
+        } else {
+            "启动失败：$err"
+        }
+    }
+
+    /** 设备自身 node_id（走既有 AndroidIdentityProvider，本卡不重新实现）。 */
+    private fun localNodeId(): String? {
+        return try {
+            // obtain() 永不抛异常：Keystore 不可用时退回进程内软件密钥，
+            // 并把降级标记写进日志（与 DisSleepyCatApplication 的用法一致）。
+            AndroidIdentityProvider.obtain().nodeId
+        } catch (t: Throwable) {
+            null
         }
     }
 

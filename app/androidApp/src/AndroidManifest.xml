@@ -85,6 +85,29 @@
                 android:foregroundServiceType="camera|microphone|connectedDevice"
                 android:stopWithTask="false" />
 
+        <!--
+          CARD-ANDROID-NET-001B：EasyTier 虚拟网接入。
+
+          BIND_VPN_SERVICE 权限：VpnService 子类的**强制**权限。
+          meta-data android.net.VpnService 指向 VpnService 子类：
+          缺了它系统无法拉起授权界面，且这是系统识别 VPN 服务的依据。
+
+          ★ 非特权：VpnService 是应用层正式机制，用户一次性授权即可，
+            设备**无需 root**。exported=false —— 不导出，不接受外部进程
+            直接拉起隧道（无调试后门）。
+        -->
+        <service
+                android:name=".DscVpnService"
+                android:exported="false"
+                android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <meta-data
+                    android:name="android.net.VpnService"
+                    android:resource="@xml/vpn_service_config" />
+        </service>
+
     </application>
 
 </manifest>

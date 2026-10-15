@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CARD-ANDROID-NET-001B：VpnService 声明文件。
+
+  系统通过 @xml/vpn_service_config 知道哪个类是我们的 VpnService 子类，
+  并在需要授权时用它的描述拉起确认界面。缺这个 meta-data 时，
+  BIND_VPN_SERVICE 虽然声明了，系统仍找不到实现类。
+
+  刻意**不**设置 android:description / android:label：
+  文案会成为用户授权界面的可见文本，而本项目的安全模型要求
+  指示器与界面文案不得成为可反推状态的侧信道
+  （与 HostSurface 里 IndicatorPolicy.verifyNoIdentityInIndicator 同一理由）。
+-->
+<vpn-service xmlns:android="http://schemas.android.com/apk/res/android" />

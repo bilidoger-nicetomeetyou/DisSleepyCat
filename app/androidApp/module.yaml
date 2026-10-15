@@ -54,3 +54,8 @@ settings:
     # 与契约假设 >=9 的偏离见 DECISION-008 §3（契约不含 API level 字段）。
     minSdk: 29
     targetSdk: 34
+    # CARD-ANDROID-NET-001B：libdscnet.so 只编了 arm64-v8a
+    # （NDK r27 + aarch64-linux-android target）。
+    # 不显式限定，构建虽成功，但装到 armeabi-v7a / x86 设备上会在
+    # System.loadLibrary 时抛 UnsatisfiedLinkError —— 拖到运行期才炸。
+    abiFilters: [ arm64-v8a ]

@@ -1,0 +1,20 @@
+==============================================================
+任务 R  启动 app + 推物料（修正）
+==============================================================
+
+--- 物料（secret 打码，分隔符避开 /）---
+  # CARD-ANDROID-NET-001B 带外网络物料（0600，仓库外，不入 APK）
+  network_name = dsc-and-45e3d3b7
+  network_secret = <SECRET>
+  peers = tcp://192.0.2.152:31110
+
+--- 先启动 app 以创建数据目录 ---
+  Starting: Intent { cmp=com.example.dissleepycat/.MainActivity }
+  数据目录:
+    cache
+    files
+
+--- 推入物料 ---
+  已推送到 /data/local/tmp
+  -rw------- 1 u0_a250 u0_a250 206 2026-10-15 17:02 files/net.conf
+  已清理 /data/local/tmp

@@ -1,0 +1,15 @@
+==============================================================
+任务 R  部署到真机
+==============================================================
+
+--- 设备信息 ---
+  ONEPLUS A5010
+  29
+  arm64-v8a
+
+--- 安装 ---
+  Performing Streamed Install
+  Success
+
+--- 确认 .so 已落设备 ---
+  package:/data/app/com.example.dissleepycat--bdlfRkF7zoeSsx-V7BFSA==/base.apk

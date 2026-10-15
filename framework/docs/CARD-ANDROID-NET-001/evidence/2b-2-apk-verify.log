@@ -1,0 +1,33 @@
+==============================================================
+任务 Q2  APK 构建与产物核验
+==============================================================
+
+--- APK ---
+  大小: 39M
+  sha256: 02bb2c2229ab2704bb599079d1f77fcb1b3a738f3a241f0ffc57899e940412c2
+
+--- APK 内的原生库 ---
+      10096  1981-01-01 01:01   lib/arm64-v8a/libandroidx.graphics.path.so
+    7442528  1981-01-01 01:01   lib/arm64-v8a/libdscnet.so
+       7252  1981-01-01 01:01   lib/armeabi-v7a/libandroidx.graphics.path.so
+       9284  1981-01-01 01:01   lib/x86/libandroidx.graphics.path.so
+      10760  1981-01-01 01:01   lib/x86_64/libandroidx.graphics.path.so
+
+--- libdscnet.so 与仓库内产物一致性 ---
+  仓库内: b77110990f3ec1a0154ffb30741429051f6d3434c23843e7b9fd9dc6c31e7d61
+  APK 内: b77110990f3ec1a0154ffb30741429051f6d3434c23843e7b9fd9dc6c31e7d61
+  ✅ 逐字节一致
+
+--- Manifest 中的 VpnService ---
+        E: uses-permission (line=32)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.FOREGROUND_SERVICE" (Raw: "android.permission.FOREGROUND_SERVICE")
+        E: uses-permission (line=35)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.FOREGROUND_SERVICE_CAMERA" (Raw: "android.permission.FOREGROUND_SERVICE_CAMERA")
+        E: uses-permission (line=36)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.FOREGROUND_SERVICE_MICROPHONE" (Raw: "android.permission.FOREGROUND_SERVICE_MICROPHONE")
+        E: uses-permission (line=37)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" (Raw: "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE")
+        E: uses-permission (line=40)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.POST_NOTIFICATIONS" (Raw: "android.permission.POST_NOTIFICATIONS")
+        E: uses-permission (line=47)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.CAMERA" (Raw: "android.permission.CAMERA")

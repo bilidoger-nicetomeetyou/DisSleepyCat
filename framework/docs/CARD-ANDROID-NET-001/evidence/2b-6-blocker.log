@@ -1,0 +1,22 @@
+==============================================================
+任务 R  阻断定位：为何 UI 注入无效
+==============================================================
+
+--- 证据1: input tap 无效果（rc=0 但界面不变）---
+  tap(225,326) rc=0；界面仍停在首启告知页（截图 s2.png 比对）
+
+--- 证据2: input swipe 亦无效果 ---
+  swipe(上滑呼出通知栏) rc=0
+  当前焦点:   mCurrentFocus=Window{170777b u0 com.example.dissleepycat/com.example.dissleepycat.MainActivity}
+  若滑动生效，焦点应为 com.android.systemui
+
+--- 证据3: 无锁屏 ⇒ OEM 的 USB 调试(安全设置) 开关无法满足 ---
+   User "机主" (id=0, flags=0x13) (current): trusted=0, trustManaged=0, deviceLocked=0, strongAuthRequired=0x0
+  deviceLocked=0 ⇒ 未设锁屏
+  OnePlus/ColorOS 的 adb input 注入要求先启用「USB 调试(安全设置)」，
+  而该开关**要求设备已设锁屏**（否则设置项不可用）。
+
+--- 证据4: 服务不可被外部拉起（这是正确行为，非缺陷）---
+  Starting service: Intent { cmp=com.example.dissleepycat/.DscVpnService }
+  Error: Requires permission not exported from uid 10250
+  （exported=false ⇒ shell 无权启动；这正是「无调试后门」的直接体现）

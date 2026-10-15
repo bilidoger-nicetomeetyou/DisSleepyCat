@@ -1,0 +1,96 @@
+==============================================================
+任务 P0  2.6.4 预编译二进制的能力清单（适用范围声明）
+  方法说明: Phase 1 T3 证实该二进制为 UPX 加壳，strings 几乎无有效符号；
+           故改用其自身 --help（更可靠，且直接反映编译期 feature）。
+==============================================================
+
+--- 能力相关 CLI 开关（feature 的运行时投影）---
+  --disable-kcp-input
+  --disable-p2p
+  --disable-quic-input
+  --disable-relay-kcp
+  --disable-relay-quic
+  --disable-sym-hole-punching
+  --disable-tcp-hole-punching
+  --disable-udp-hole-punching
+  --disable-upnp
+  --enable-exit-node
+  --enable-kcp-proxy
+  --enable-quic-proxy
+  --enable-relay-foreign-network-kcp
+  --enable-relay-foreign-network-quic
+  --enable-udp-broadcast-relay
+  --exit-nodes
+  --foreign-relay-bps-limit
+  --latency-first
+  --lazy-p2p
+  --need-p2p
+  --no-tun
+  --p2p-only
+  --proxy-forward-by-system
+  --proxy-networks
+  --relay-all-peer-rpc
+  --relay-network-whitelist
+  --rpc-portal
+  --rpc-portal-whitelist
+  --socks5
+  --stun-servers
+  --stun-servers-v6
+  --vpn-portal
+
+--- 计数 ---
+  2.6.4 CLI 开关总数: 86
+  2.0.3 CLI 开关总数: 36
+
+--- 2.0.3 侧同名开关（对照差集）---
+  仅 2.6.4 有: --accept-dns
+  仅 2.6.4 有: --bind-device
+  仅 2.6.4 有: --check-config
+  仅 2.6.4 有: --compression
+  仅 2.6.4 有: --config-dir
+  仅 2.6.4 有: --config-server
+  仅 2.6.4 有: --credential
+  仅 2.6.4 有: --credential-file
+  仅 2.6.4 有: --daemon
+  仅 2.6.4 有: --disable-env-parsing
+  仅 2.6.4 有: --disable-kcp-input
+  仅 2.6.4 有: --disable-quic-input
+  仅 2.6.4 有: --disable-relay-kcp
+  仅 2.6.4 有: --disable-relay-quic
+  仅 2.6.4 有: --disable-sym-hole-punching
+  仅 2.6.4 有: --disable-tcp-hole-punching
+  仅 2.6.4 有: --disable-upnp
+  仅 2.6.4 有: --enable-kcp-proxy
+  仅 2.6.4 有: --enable-quic-proxy
+  仅 2.6.4 有: --enable-relay-foreign-network-kcp
+  仅 2.6.4 有: --enable-relay-foreign-network-quic
+  仅 2.6.4 有: --enable-udp-broadcast-relay
+  仅 2.6.4 有: --encryption-algorithm
+  仅 2.6.4 有: --file-log-count
+  仅 2.6.4 有: --file-log-size
+  仅 2.6.4 有: --foreign-relay-bps-limit
+  仅 2.6.4 有: --gen-autocomplete
+  仅 2.6.4 有: --instance-recv-bps-limit
+  仅 2.6.4 有: --ipv6
+  仅 2.6.4 有: --ipv6-public-addr-auto
+  仅 2.6.4 有: --ipv6-public-addr-prefix
+  仅 2.6.4 有: --ipv6-public-addr-provider
+  仅 2.6.4 有: --lazy-p2p
+  仅 2.6.4 有: --local-private-key
+  仅 2.6.4 有: --local-public-key
+  仅 2.6.4 有: --machine-id
+  仅 2.6.4 有: --mapped-listeners
+  仅 2.6.4 有: --multi-thread-count
+  仅 2.6.4 有: --need-p2p
+  仅 2.6.4 有: --p2p-only
+  仅 2.6.4 有: --port-forward
+  仅 2.6.4 有: --private-mode
+  仅 2.6.4 有: --proxy-forward-by-system
+  仅 2.6.4 有: --rpc-portal-whitelist
+  仅 2.6.4 有: --secure-mode
+  仅 2.6.4 有: --socks5
+  仅 2.6.4 有: --stun-servers
+  仅 2.6.4 有: --stun-servers-v6
+  仅 2.6.4 有: --tcp-whitelist
+  仅 2.6.4 有: --tld-dns-zone
+  仅 2.6.4 有: --udp-whitelist

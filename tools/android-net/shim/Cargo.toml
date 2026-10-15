@@ -1,0 +1,22 @@
+[package]
+name = "dscnet"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "dscnet"
+# cdylib：被 Android 的 System.loadLibrary 加载
+crate-type = ["cdylib"]
+
+[dependencies]
+# ★ 不改上游 easytier，只以 path 依赖引用 crates.io 官方发布物。
+# ★ feature 集与 Phase 1 / Phase 2a 保持一致（tun,smoltcp,aes-gcm），
+#   不启用默认特征 —— 默认特征含 wireguard -> boringtun -> BoringSSL，
+#   会把整条 Android 构建拖进 C/C++ 工具链。
+easytier = { path = "../easytier-src", default-features = false,
+             features = ["tun", "smoltcp", "aes-gcm"] }
+
+[profile.release]
+# .so 体积与符号可见性：JNI 符号由 #[no_mangle] 显式导出，
+# 故允许剥符号，减小体积。
+strip = "symbols"
