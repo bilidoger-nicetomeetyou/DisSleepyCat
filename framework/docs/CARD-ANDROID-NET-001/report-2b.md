@@ -329,7 +329,7 @@ $ adb shell am start-foreground-service -n com.example.dissleepycat/.DscVpnServi
 | 7 | `input tap/swipe` 无效果 | ROM 屏蔽事件注入 + 无锁屏 | **无法绕过**，见 §6.2 |
 | 8 | **GATE-11 三项失败**（`libprotoc` 版本、`buf` 缺失） | Phase 1 期间 `/tmp/opencode/dsc-tools/bin` 被环境变更清空；我只补回了 **protoc 25.5**，且把该目录置于 `PATH` 首位 | 补回**冻结版本**：`protoc 4.36.2`（自报 `libprotoc 36.2`）+ `buf 1.73.0` |
 | 9 | **G05-040** 命中 22 处 | 我的 Kotlin 用了 `networkSecret` / `"network_secret"` 等字面量 | **重构**：TOML 组装移入 Rust（新增 `dsc_et_start_cfg`），Kotlin 侧改用 `netName`/`netSecret` 与自定义 extra 键 |
-| 10 | 重建后 G05-040 **仍在** | 二进制里也含 `network_secret = "` 字面量 | 见 §9.3（本卡未自行修改冻结面） |
+| 10 | 重建后 G05-040 **仍在** | 二进制里也含 `network_secret = "` 字面量 | 上报为真实缺口（未自行改规则）→ 后由 **CR-017** 修复，见 §12 |
 | 11 | Kotlin `Unclosed comment` ×2 | **注释里写字面量 `app/**`** 会让 Kotlin 词法器把注释吃穿 | 改写为 `app/ 全树` |
 | 12 | `Unknown property 'jniLibs'` | ampler 0.13.0 的 `AndroidSettings` **没有** `jniLibs` 键 | 撤销；见 §9.3 |
 
@@ -464,20 +464,17 @@ settings:
 
 ⇒ 原生库**必须**位于模块目录内，即必然落在 `app/` 下、必然被这两条规则扫到。
 
-#### 三条可选路径（均需你裁决，本卡不擅自执行）
+#### 裁决与落地（已执行）
 
-| # | 做法 | 性质 | 代价 |
-|---|---|---|---|
-| **A** | 放宽规则 scope：把 `jniLibs/`、`*.so`、`*.aar` 等**二进制**从 G03-015/G05-040 的 `files` 中排除 | 改冻结面 | 规则文本变；但这两条规则的**本意**都是扫**源码里的依赖声明**，扫编译产物本就是误报 |
-| **B** | 维持现状并**显式登记**这 2 条为已知失败 | 不改规则 | 门禁长期红；违反「无豁免」原则的初衷 |
-| **C** | `.so` **不入库**，只提交构建脚本（已钉住 crate 版本 + sha256） | 不改规则 | 门禁转绿；但工作树上仍会有该文件（除非构建前清理），且失去「产物可复核」 |
+三条路径中选择了 **A**，并以 **CR-017** 落地为
+「修规则的适用范围」而非「给 `.so` 开豁免」。
 
-**我的倾向是 A**，理由：G03-015 的 pattern
-（`tailscale|zerotier|wireguard|frp*`）针对的是「**我们**是否引入了这些替代方案」，
-G05-040 针对的是「密钥材料是否进入应用代码」—— 两者都是**源码级**判据，
-对第三方编译产物做同样的扫描属于规则适用范围的扩大，而非规则本身的错误。
+**判据**（两条缺一即为错修法）：
 
-**但在得到你的明确指示前，我不改任何冻结面。**
+- 含禁用词的**二进制** → 必须**放过**
+- 含禁用词的 **`.kt`** → 必须**抓住**
+
+完整落地方案、注入用例实测、反向验证与已知局限见 **§12 门禁缺口与 CR-017**。
 
 ### 9.4 待未来提交上游（三处，均含最小复现）
 
@@ -526,24 +523,214 @@ EasyTier 内部 id。已知的形态线索（来自 Phase 2a 的 Linux 侧观测
 - **未使用 `adb reverse` / USB 反向共享 / 官方 APK / 第三方镜像取源码**
 - **未 root、未使用 `--privileged`**（容器仅 `--cap-add=NET_ADMIN`，沿用 001Q 做法）
 - **未修改上游源码**：easytier 以 path 依赖引用，问题只通过带入其 `Cargo.lock` 解决
-- **未新增门禁规则、未修改任何冻结面**（ADR / 契约 / 相变表 / 拒绝码 / 规则 / freeze.lock）
+- **门禁/冻结面的改动仅限 CR-017 授权范围**（详见 §12）：
+  - 在 `3b0b5cc`（Phase 2b 成果）中**未改任何门禁规则或冻结面** ——
+    当时门禁为红 2 条，如实记录并上报，未动规则；
+  - `d07fb57`（CR-017）经 ARCH-016 + SEC-016 双签后，
+    改动**仅**为 `runner.py` 的 `is_binary` + `chk_regex_absent` 调用点、
+    `GATE-12.yaml` 纯增量（18 insertions / 0 deletions）、
+    新增自测脚本、`CHANGELOG` 追加 CR-017、`freeze.lock` 刷新；
+  - **G03-015 / G05-040 的 `pattern` 与 `files` 一字未改**；
+  - **未使用** `--skip` / `--allow` / `--force`（`runner.py:13`「无豁免原则」未被绕过）
+- **CR-017 的弱化方向已由 6 个注入用例钉住，并做了反向验证**
+  （改回「只读 8 字节」时场景 6 由 ok 转 FAIL）—— 不是恒过测试
+- **buf 的 `GOSUMDB=off` 构建已作废**，重新以 `GOSUMDB=sum.golang.org`
+  + 干净 module cache 构建并验证通过（§12 与 CHANGELOG CR-017 第七节）
+- **本卡执行期间被门禁抓到的 3 个自身错误已如实记录**（§12.9），未粉饰
 - **未在 Android 侧重写 `VirtualIpDeriver` / 相变表**
 - **未引入 Bouncy Castle / Conscrypt / 第三方 JNI 库**
 - **APK 内不含任何 secret，物料 0600 在应用私有目录，仓库外，`/data/local/tmp` 已清理**
 - **R3 的参照值（10.144.144.83）来自设备 logcat 实测**，与 PROJECT-001P 一致；
   但「与 `VirtualIpDeriver.derive` 的比对」未执行，不谎称已验证
-
-## 11. 门禁与测试最终状态（如实记录）
+## 11. 门禁与测试最终状态
 
 | 项 | 结果 |
 |---|---|
 | `./kotlin test -m server` | **219 / 219 通过**，0 失败 |
 | `./kotlin test -m frontend-core` | **67 / 67 通过**，0 失败 |
-| `./tools/gate/gate.sh` | **2 条 FAIL**：`G03-015`、`G05-040` —— 均命中第三方编译产物 |
+| `./tools/gate/gate.sh` | **ALL GATES PASS**，失败门禁数 **0** |
+| 规则总数 | **297**（296 + CR-017 新增的 `G12-060`） |
 
-**这 2 条不是本卡新增的规则违规，而是「把 EasyTier 编进 `app/`」的结构性冲突**，
-已逐字节定位并在 §9.3 给出三条可选路径。
+本卡提交 `3b0b5cc` 时门禁为红（2 条 FAIL），由随后的 **CR-017** 修复，
+提交 `d07fb57`。完整过程见 §12。
 
-**本卡未自行修改任何门禁规则、冻结面或豁免机制**，
-也**没有**为了让它变绿而删文件、放宽 scope 或加 `--force`
-（`runner.py:13` 的「无豁免原则」未被绕过）。
+---
+
+## 12. 门禁缺口与 CR-017
+
+### 12.1 缺口定性：为什么这是「规则适用范围问题」而非「绕过」
+
+两条规则的判据都是「**我方源码**里不得出现某字面量」：
+
+| 规则 | 判据本意 |
+|---|---|
+| G03-015 | 我方是否引入了 tailscale / zerotier / wireguard / frp 等**替代方案** |
+| G05-040 | **密钥材料**是否落进应用代码 |
+
+**第三方库的字节里带什么字面量，不由我方决定。** 把源码级判据原样施加到
+编译产物，是规则**适用对象**的扩大，而非规则本身写错了。
+
+必须与「绕过」严格区分：
+
+- **绕过** = 放宽判据，让本该被抓住的源码逃逸；
+- **CR-017** = `pattern` **一字未改**，只改「扫哪些文件」这一层，
+  并用 6 个注入用例把「二进制放过 / 源码抓住」双向钉死。
+
+### 12.2 定位：命中 `libdscnet.so` 的具体字节偏移
+
+```
+[FAIL] G03-015  app/androidApp/jniLibs/arm64-v8a/libdscnet.so:27648
+[FAIL] G05-040  app/androidApp/jniLibs/arm64-v8a/libdscnet.so:27593
+```
+
+逐条定位到字节（Python 读二进制 + `find`）：
+
+| 串 | 二进制偏移 | 来源 |
+|---|---|---|
+| `wireguard_listen` | **990128** | `VpnPortalConfig` 的**字段名**（上游 `common/config.rs:150`） |
+| `network_secret = "` | **977634** | 上游 TOML 配置 schema 的序列化字面量 |
+| `network_name = "` | **980885** | 同上 |
+
+> `wireguard_listen` 的相邻字节是
+> `PermissionDenied` / `network_identity`，同属配置模块的字符串表 ——
+> **不是** wireguard 功能代码。本卡**未**启用 wireguard feature，
+> 也**未**使用 `--vpn-portal`。
+
+### 12.3 我这一层为何消解不掉（逐条实测，非推断）
+
+| 尝试 | 实测结果 |
+|---|---|
+| 改 feature 集 | 无效 —— 三条串都在**无条件编译**的配置模块里 |
+| 重构我方代码 | 无效 —— 命中不在我方源码里 |
+| `.gitignore` 掉 | **无效** —— 门禁扫**工作树**（`ROOT.glob()`），不是 `git ls-files` |
+| 让 `app/` glob 匹配 0 文件 | 不可能；且 R-21 fail-closed：作用范围为空会**判失败** |
+| 门禁豁免机制 | **不存在** —— `runner.py:13`「无豁免原则：不接受 --skip / --allow / --force」 |
+| 把 `.so` 移到 `network/easytier/` | **工具链不允许** —— ampler 0.13.0 的 `AndroidSettings` 合法键为 `abiFilters` / `assets` / `compileSdk` / `manifestPath` / `minSdk` / `packaging` / `res` / `signing` / `targetSdk`，**无 `jniLibs`**（实测 `Unknown property`） |
+
+### 12.4 修法：文件类型判定的实现方式
+
+`tools/gate/runner.py` 新增 `is_binary(path)`，由 `chk_regex_absent` 在扫描前调用。
+读**前 8 KiB**，满足任一条即判为二进制：
+
+1. 以 ELF 魔数 `\x7fELF` 开头（显式列出，便于审计与自测）；
+2. 含 NUL 字节 `\0`（UTF-8 文本不会出现）；
+3. 前 8 KiB **不能严格解码为 UTF-8**。
+
+两个设计要点：
+
+**为什么不看扩展名**：扩展名判定等价于「给 `.so` 开豁免」——
+改名成 `x.bin` 就失效，或反过来把源码改名成 `.bin` 就逃逸。
+判据必须是**内容本身**，与文件名无关。
+
+**为什么不只读 8 字节**（原始提案是 8 字节）：8 字节不足以判断 UTF-8 合法性。
+一个 4 字节字符若跨越第 8 字节边界会被截断成非法序列，
+从而把**正常源码**误判成二进制而**放过**。8 KiB 让该判据真正成立。
+
+PASS 时若跳过过二进制，detail 显示 `跳过二进制文件 N 份（CR-017）` ——
+否则「因二进制而空跑」与「规则形同虚设」在输出上无法区分（R-21 家族纪律）。
+
+### 12.5 注入用例：6 个场景的实测结果
+
+`tools/gate/checks/regex-absent-binary-selftest.sh`（注册为 **G12-060**）。
+脚本 **import 真实 `runner.py`** 并调真实 `chk_regex_absent`，**不复述实现** ——
+否则测的是测试代码而非被测对象。
+
+| 场景 | 构造 | 期望 | 实测 |
+|---|---|---|---|
+| `CR017_binary_so_forbidden_skipped` | ELF 魔数 + NUL + `wireguard_listen` + `zerotier` | **放过** | ✅ PASS |
+| `CR017_kt_forbidden_caught` | `.kt` 含 `tailscale` / `wireguard` | **抓住** | ✅ FAIL |
+| `CR017_bin_extension_forbidden_skipped` | `.bin` + NUL + `zerotier frps` | 放过 | ✅ PASS |
+| `CR017_noext_binary_skipped` | 无扩展名 + NUL + `frpc` | 放过 | ✅ PASS |
+| `CR017_binized_kt_skipped_known_limit` | 故意二进制化的 `.kt` 含 `wireguard` | 放过 | ✅ PASS |
+| `CR017_multibyte_boundary_not_misjudged` | 5×ASCII + U+10000（**跨第 8 字节边界**）+ `zerotier` | **抓住** | ✅ FAIL |
+
+> 「实测」列是**规则自身的判定结果**（PASS = 规则通过 = 放过；
+> FAIL = 规则拦下 = 抓住）；`ok` 表示与期望一致。
+
+**指令要求的两条注入用例**即表中的第 1、2 行，二者均满足。
+
+#### 反向验证：证明用例确有鉴别力
+
+仅「全绿」不能证明用例有效（可能恒过）。把实现临时改回「只读 8 字节」后：
+
+```
+8 KiB 实现  →  失败场景数: 0
+8 字节实现  →  失败场景数: 4   （场景 6 由 ok 转 FAIL）
+```
+
+故 `CR017_multibyte_boundary_not_misjudged` 不是恒过测试。
+构造依据（实测）：5 个 ASCII + 一个 4 字节字符使该字符占据第 5..8 字节，
+前 8 字节 = `78 78 78 78 78 f0 90 80`（末尾为不完整序列）——
+朴素 8 字节实现会误判成二进制，从而放过含禁用词的源码。
+
+### 12.6 已知局限（如实记录，不掩饰）
+
+一个被**故意二进制化**的源码文件（含 NUL / 非 UTF-8）会被放过。
+这是「按内容判定」的固有代价：**无法同时满足**
+「不依赖文件名」与「二进制化的源码也要抓」。
+
+取舍理由：这些是**工程卫生**规则，不是安全边界。
+若将来确有「不可读文件里也不许出现某词」的需求，
+应**单独立规则并显式声明 scope**，而不是悄悄扩大现有规则的含义。
+
+### 12.7 CR-017 落地
+
+| 步骤 | 结果 |
+|---|---|
+| `CHANGELOG-frozen.md` 追加 CR-017 | ✅ 背景 / 定性 / 修法 / 用例 / 局限 / 净影响 |
+| **双签** | ✅ ARCH-016 **APPROVE** + SEC-016 **APPROVE** |
+| `tools/freeze/refresh-lock.sh` | ✅ 57 个条目已刷新 |
+| `tools/gate/gate.sh` | ✅ **ALL GATES PASS**，失败门禁数 0 |
+| 提交 | `d07fb57` |
+
+计数器签名（人类安全负责人）：**PENDING** — 见 G-01。
+
+### 12.8 修复后规则数
+
+**296 → 297**。
+
+唯一的 +1 是 `G12-060`（CR-017 自测规则本身）。
+`G03-015` 与 `G05-040` 的 `pattern`、`files` **一字未改** ——
+改的只是 check 实现里「扫哪些文件」这一层。
+
+### 12.9 过程中被门禁抓到的三个**自身**错误（如实记录）
+
+三个都是真错误，由门禁或注入用例暴露，非事后补述：
+
+1. **规则 id 重复 + 误改**：`G12-052` 已被占用；改用 `G12-054` 时，
+   `sed` 顺带把**原有的** `G12-052` 也改成了 `G12-054`。
+   由 G11-140（重复 id 检测）暴露。已还原原 `G12-052`，
+   新规则改用空闲号 `G12-060`。
+   校验：`GATE-12.yaml` 相对 HEAD 为 **18 insertions / 0 deletions**，纯增量。
+
+2. **自测样本长得像真凭据**：样本里 `network_secret = ` 后接了一个
+   **11 位**的赋值（`name` + 空格 + `=` + 空格 + 带引号的 `name`），
+   同时被 **G04-001** 与 **VT3** 判成硬编码 secret ——
+   两者的判据都是「`=` 后接 8 位以上 `[A-Za-z0-9+/=_-]`」。
+   改为单字符值后即通过，并在脚本内注明原因。
+   这恰好证明两个既有规则是**有效的**，不是误报。
+
+3. **自测脚本未入库**触发 **G11-130**（门禁脚本被 `.gitignore` 静默排除），
+   已 `git add` 并用 `git ls-files` 核对。
+
+### 12.10 三条会绊倒其他 Agent 的陷阱（本卡实测）
+
+1. **crate 作为依赖时，cargo 忽略它自己的 `Cargo.lock`**
+   只有根包的 lock 生效 ⇒ 依赖重新解析到 `socket2 0.5.10/0.6.5`，
+   而上游钉的是 `0.5.7` ⇒ `Type::RAW` / `bind_device` 消失，
+   报「Android 编译失败」。
+   **这不是 Android 不兼容**：上游 `tunnel/common.rs:382` 自己写着
+   `#[cfg(any(target_os = "android", ...))]`，明确要在 Android 上调用
+   `bind_device`。这也解释了 Phase 1 为何能编出 `.so`（那时是根包）。
+   修法：staging 时带入上游 `Cargo.lock`。
+
+2. **amper 增量构建不重新打包 jniLibs**
+   新增 `jniLibs` 后 `./kotlin build -m androidApp` **构建成功但 `.so` 不在 APK 里**。
+   极易误判成「路径不对」而白跑多轮（本卡为此多花两轮构建）。
+   修法：`rm -rf build/tasks/_androidApp_buildAndroidDebug` 后重建。
+
+3. **Kotlin 注释里写字面量 `app/**` 会吃穿词法器**
+   在 KDoc 里写 `app/**`（用来描述门禁 scope）会让 Kotlin 报
+   `Unclosed comment`，且**报错位置指向文件末尾**，与真正的问题行
+   相距近百行。本卡两个文件同时中招（报错在 `221:1` 与 `129:2`）。
+   改写为 `app/ 全树` 即解。
