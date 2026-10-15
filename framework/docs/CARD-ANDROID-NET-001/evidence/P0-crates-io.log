@@ -1,0 +1,20 @@
+==============================================================
+P0  源获取路径探测 —— crates.io
+==============================================================
+日期: 2026-10-15T07:14:27Z
+
+--- P0.1 crates.io API 可达性（HEAD）---
+  https://crates.io/api/v1/crates?q=easytier                 403
+  https://static.crates.io/                                  403
+  https://index.crates.io/config.json                        200
+  https://static.crates.io/crates/libc/libc-0.2.155.crate    200
+
+--- P0.2 crates.io 搜索 easytier（是否有官方发布）---
+  查询失败/不可达
+
+--- P0.3 逐个探测可能的 crate 名 ---
+  easytier           api=403
+  easytier-core      api=403
+  easytier-common    api=403
+  easytier-protocol  api=403
+  easy-tier          api=403

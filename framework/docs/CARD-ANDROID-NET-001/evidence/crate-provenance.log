@@ -1,0 +1,110 @@
+==============================================================
+任务 A  crates.io crate 'easytier' 官方性取证
+  目标：证明由 EasyTier 官方发布，而非第三方抢注
+  判据：三条证据至少成立两条
+==============================================================
+日期: 2026-10-15T08:02:39Z
+
+############ 证据 1：crates.io 的 owner / publisher 账号 ############
+
+$ curl -sS -A UA https://crates.io/api/v1/crates/easytier
+    crate.name        = easytier
+    crate.repository  = https://github.com/EasyTier/EasyTier
+    crate.homepage    = https://github.com/EasyTier/EasyTier
+    crate.docs        = None
+    crate.max_version = 2.0.3
+    crate.created_at  = 2024-03-24T04:04:36.566081Z
+    owners[]:
+
+############ 证据 2：该账号是否同时维护 easytier-* 系列 ############
+
+$ curl -sS -A UA 'https://crates.io/api/v1/crates?q=easytier&per_page=100'
+    搜索 'easytier' 命中 9 个 crate:
+      - easytier                 downloads=  15907  updated=2024-10-13
+      - easytier-rpc-build       downloads=  67628  updated=2024-10-13
+      - boringtun-easytier       downloads= 163110  updated=2024-08-24
+      - tun-easytier             downloads=  30267  updated=2024-08-07
+      - rust-i18n-support        downloads=4037188  updated=2026-09-29
+      - rust-i18n                downloads=3994140  updated=2026-09-29
+      - rust-i18n-macro          downloads=3957053  updated=2026-09-29
+      - rust-i18n-extract        downloads= 291755  updated=2026-09-29
+      - rust-i18n-cli            downloads=  10156  updated=2026-09-29
+
+############ 证据 1（续）：owners 端点（/owners 子路径） ############
+
+$ curl -sS -A UA https://crates.io/api/v1/crates/easytier/owners
+  -> KKRainbow(id=241319,kind=user)
+$ curl -sS -A UA https://crates.io/api/v1/crates/boringtun-easytier/owners
+  -> KKRainbow(id=241319,kind=user)
+$ curl -sS -A UA https://crates.io/api/v1/crates/tun-easytier/owners
+  -> KKRainbow(id=241319,kind=user)
+$ curl -sS -A UA https://crates.io/api/v1/crates/easytier-rpc-build/owners
+  -> KKRainbow(id=241319,kind=user)
+
+############ 证据 2（续）：四者的 repository 字段是否同源 ############
+
+  easytier               repo= https://github.com/EasyTier/EasyTier
+  boringtun-easytier     repo= https://github.com/EasyTier/boringtun
+  tun-easytier           repo= https://github.com/EasyTier/rust-tun
+  easytier-rpc-build     repo= https://github.com/EasyTier/EasyTier
+
+############ 证据 3：.cargo_vcs_info.json 的 commit hash ############
+
+$ ls et-crate/easytier-2.0.3/.cargo_vcs_info.json
+  大小: 102 字节
+
+$ cat .cargo_vcs_info.json
+  {
+      "git": {
+          "sha1": "30b90c82fc8f029fe4c9ba4f8c78edacc324e412"
+      },
+      "path_in_vcs": "easytier"
+  }
+
+############ 证据 3（续）：该 commit 是否存在于官方 GitHub 仓库 ############
+
+$ curl -sS -A UA https://api.github.com/repos/EasyTier/EasyTier/commits/30b90c82fc8f029fe4c9ba4f8c78edacc324e412
+  HTTP 状态码 = 422
+    ❌ 未找到该 commit: No commit found for SHA: 30b90c82fc8f029fe4c9ba4f8c78edacc324e412
+
+############ 交叉印证：KKRainbow 与 EasyTier 组织的关联 ############
+
+$ curl -sS -A UA https://api.github.com/users/KKRainbow
+    login         = KKRainbow
+    id            = 5665404
+    type          = User
+    name          = KKRainbow
+    company       = None
+    blog          = 
+    bio           = 人生若只如初见。
+    public_repos  = 50
+    created_at    = 2013-10-11T15:19:12Z
+
+$ curl -sS -A UA 'https://api.github.com/users/KKRainbow/repos?per_page=100'
+    公开仓库 50 个；其中属于 EasyTier 组织的:
+    合计 0 个 EasyTier 组织仓库
+
+############ 证据 3 失败的性质定位 ############
+
+--- 3a. 官方仓库是否有 v2.0.3 标签？其 commit 是哪个？ ---
+  GET /repos/EasyTier/EasyTier/git/ref/tags/v2.0.3  -> HTTP 200
+      tag 指向 = 4dca25db8669408a8ecf37d9215a98e2d4fab6d0 ( commit )
+
+--- 3b. 该 commit 是否是 v2.0.3 发布时的 tag？---
+    .cargo_vcs_info.json 的 sha = 30b90c82fc8f029fe4c9ba4f8c78edacc324e412
+    ↑ 若与上面的 tag sha 不同，则说明发布与打 tag 之间发生过 squash/rebase
+
+--- 3c. crates.io 上该 sha 出现于哪个版本？（各版本逐一比对）---
+    vers=2.0.3    yanked=False
+
+--- 3d. ★ 关联取证：KKRainbow 是否在官方仓库有提交？ ---
+  GET /repos/EasyTier/EasyTier/commits?author=KKRainbow&per_page=5  -> HTTP 200
+      命中 5 条提交（author=KKRainbow）:
+        2026-10-15  KKRainbow      test(credentials): wait for deterministic two-admin 
+        2026-10-14  KKRainbow      fix(web): align central network initial-node protoco
+        2026-10-14  KKRainbow      fix: avoid shared IPv4 miscompilation on Rust 1.95 (
+        2026-10-14  KKRainbow      ci: align nightly assets with version releases (#269
+        2026-10-14  KKRainbow      fix(windows): reuse numbered TUN names after complet
+
+--- 3e. 速率配额 ---
+  x-ratelimit-remaining: 52

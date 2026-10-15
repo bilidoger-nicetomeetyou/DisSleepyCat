@@ -1,0 +1,16 @@
+==============================================================
+T2 (重跑 5)  特征: --no-default-features --features tun,smoltcp,aes-gcm
+  tun      = TUN 设备（本卡必需）
+  smoltcp  = 仅为满足上游 ring 模块的 parking_lot 依赖
+  aes-gcm  = 加密后端（纯 Rust，绕开 boringtun/BoringSSL）
+==============================================================
+  开始: 2026-10-15T07:49:47Z
+     Compiling easytier v2.0.3 (/tmp/opencode/et-build)
+    --> src/peer_center/instance.rs:86:17
+     = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
+    --> src/gateway/tokio_smoltcp/mod.rs:37:37
+     = note: `#[warn(deprecated)]` on by default
+     --> src/gateway/tokio_smoltcp/mod.rs:142:14
+      Finished `release` profile [optimized] target(s) in 30.90s
+  退出码=0
+  结束: 2026-10-15T07:50:18Z

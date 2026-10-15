@@ -1,0 +1,41 @@
+==============================================================
+T2 补充 2  补齐 protobuf 内置类型（well-known types）
+  报错: Import "google/protobuf/timestamp.proto" was not found
+  原因: Maven 的 protoc 是不带 include/ 目录的裸二进制
+==============================================================
+
+--- 从 Maven Central 取 protobuf-java（其中内含 google/protobuf/*.proto）---
+  jar 大小: 1875414 字节
+  jar 内 .proto 条目:
+    共 11
+    google/protobuf/any.proto
+    google/protobuf/api.proto
+    google/protobuf/descriptor.proto
+    google/protobuf/duration.proto
+    google/protobuf/empty.proto
+    google/protobuf/field_mask.proto
+    google/protobuf/source_context.proto
+    google/protobuf/struct.proto
+    google/protobuf/timestamp.proto
+    google/protobuf/type.proto
+    google/protobuf/wrappers.proto
+
+--- 解出到 PROTOC_INCLUDE 目录 ---
+  解出文件:
+    dsc-tools/include/google/protobuf/wrappers.proto
+    dsc-tools/include/google/protobuf/type.proto
+    dsc-tools/include/google/protobuf/timestamp.proto
+    dsc-tools/include/google/protobuf/struct.proto
+    dsc-tools/include/google/protobuf/source_context.proto
+    dsc-tools/include/google/protobuf/field_mask.proto
+    dsc-tools/include/google/protobuf/empty.proto
+    dsc-tools/include/google/protobuf/duration.proto
+    dsc-tools/include/google/protobuf/descriptor.proto
+    dsc-tools/include/google/protobuf/api.proto
+    dsc-tools/include/google/protobuf/any.proto
+
+--- 判据：timestamp.proto 确实在且非空 ---
+    大小: 6449 字节
+    // Protocol Buffers - Google's data interchange format
+    // Copyright 2008 Google Inc.  All rights reserved.
+    // https://developers.google.com/protocol-buffers/

@@ -1,0 +1,26 @@
+==============================================================
+P0 (续)  crates.io —— 带 User-Agent 重试 + 稀疏索引直查
+==============================================================
+
+--- P0.4 API 带 User-Agent 重试 ---
+  easytier           api=200
+  easytier-core      api=404
+  easytier-common    api=404
+
+  搜索 API 原始响应（前 600 字符）:
+    {"crates":[{"id":"easytier","name":"easytier","updated_at":"2024-10-13T07:37:29.745644Z","versions":null,"keywords":null,"categories":null,"badges":[],"created_at":"2024-03-24T04:04:36.566081Z","downloads":15907,"recent_downloads":117,"default_version":"2.0.3","num_versions":10,"yanked":false,"max_version":"2.0.3","newest_version":"2.0.3","max_stable_version":"2.0.3","description":"A full meshed p2p VPN, connecting all your devices in one network with one command.","homepage":"https://github.com/EasyTier/EasyTier","documentation":null,"repository":"https://github.com/EasyTier/EasyTier","links"
+
+--- P0.5 稀疏索引直查（index.crates.io，按名称长度分路径）---
+  规则: 1字->1/  2字->2/  3字->3/<首字>/  >=4字-><首2字>/<第3-4字>/<全名>
+  easytier         -> /ea/sy/easytier               HTTP=200
+  easytier-core    -> /ea/sy/easytier-core          HTTP=404
+  easy-tier        -> /ea/sy/easy-tier              HTTP=404
+  easytier_core    -> /ea/sy/easytier_core          HTTP=404
+
+  对照：已知存在的 crate（证明索引路径规则正确）
+  libc             -> /li/bc/libc                   HTTP=200
+
+--- P0.6 easytier 索引内容（若 200）---
+    {"name":"easytier","vers":"1.2.2","deps":[{"name":"aes-gcm","req":"^0.10.3","features":[],"optional":true,"default_features":true,"target":null,"kind":"normal"},{"name":"anyhow","req":"^1.0","features
+    {"name":"easytier","vers":"1.2.3","deps":[{"name":"aes-gcm","req":"^0.10.3","features":[],"optional":true,"default_features":true,"target":null,"kind":"normal"},{"name":"anyhow","req":"^1.0","features
+    {"name":"easytier","vers":"2.0.3","deps":[{"name":"aes-gcm","req":"^0.10.3","features":[],"optional":true,"default_features":true,"target":null,"kind":"normal"},{"name":"anyhow","req":"^1.0","features

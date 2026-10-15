@@ -1,0 +1,52 @@
+== 握手矩阵：3 个无序对 × 双向 = 6 次
+
+-- A -> B  (client=dsn:74b0ce412c88c2ffcf438ef43dcea25e  server=dsn:05240769db15a043be3e49895749f349 @ 10.144.144.201)
+  [ok  ] 客户端重算完成，64 字符完整值 binding=8bf22f23c1b6322b…
+  [ok  ] 客户端重算值 == 服务端线路返回值（require 逐字节比对，64 字符完整值）
+  [ok  ] 服务端日志独立记录的绑定前缀一致（16 字符，日志截断）
+  [ok  ] 服务端回填 assignedNodeId=dsn:74b0ce412c88c2ffcf438ef43dcea25e（= 客户端身份）
+  [ok  ] assignedVirtualIpv4=10.144.144.237（由客户端 node_id 派生）
+         requiresReattest=true（001Q 结论：attestation 未实现时如实要求重出示）
+
+-- B -> A  (client=dsn:05240769db15a043be3e49895749f349  server=dsn:74b0ce412c88c2ffcf438ef43dcea25e @ 10.144.144.237)
+  [ok  ] 客户端重算完成，64 字符完整值 binding=91fc77562f883490…
+  [ok  ] 客户端重算值 == 服务端线路返回值（require 逐字节比对，64 字符完整值）
+  [ok  ] 服务端日志独立记录的绑定前缀一致（16 字符，日志截断）
+  [ok  ] 服务端回填 assignedNodeId=dsn:05240769db15a043be3e49895749f349（= 客户端身份）
+  [ok  ] assignedVirtualIpv4=10.144.144.201（由客户端 node_id 派生）
+         requiresReattest=true（001Q 结论：attestation 未实现时如实要求重出示）
+
+-- A -> C  (client=dsn:74b0ce412c88c2ffcf438ef43dcea25e  server=dsn:08f9c2b8441a4c9b678c495f181d090b @ 10.144.144.153)
+  [ok  ] 客户端重算完成，64 字符完整值 binding=f7472457bc04cfad…
+  [ok  ] 客户端重算值 == 服务端线路返回值（require 逐字节比对，64 字符完整值）
+  [ok  ] 服务端日志独立记录的绑定前缀一致（16 字符，日志截断）
+  [ok  ] 服务端回填 assignedNodeId=dsn:74b0ce412c88c2ffcf438ef43dcea25e（= 客户端身份）
+  [ok  ] assignedVirtualIpv4=10.144.144.237（由客户端 node_id 派生）
+         requiresReattest=true（001Q 结论：attestation 未实现时如实要求重出示）
+
+-- C -> A  (client=dsn:08f9c2b8441a4c9b678c495f181d090b  server=dsn:74b0ce412c88c2ffcf438ef43dcea25e @ 10.144.144.237)
+  [ok  ] 客户端重算完成，64 字符完整值 binding=727e58e2bbee0108…
+  [ok  ] 客户端重算值 == 服务端线路返回值（require 逐字节比对，64 字符完整值）
+  [ok  ] 服务端日志独立记录的绑定前缀一致（16 字符，日志截断）
+  [ok  ] 服务端回填 assignedNodeId=dsn:08f9c2b8441a4c9b678c495f181d090b（= 客户端身份）
+  [ok  ] assignedVirtualIpv4=10.144.144.153（由客户端 node_id 派生）
+         requiresReattest=true（001Q 结论：attestation 未实现时如实要求重出示）
+
+-- B -> C  (client=dsn:05240769db15a043be3e49895749f349  server=dsn:08f9c2b8441a4c9b678c495f181d090b @ 10.144.144.153)
+  [ok  ] 客户端重算完成，64 字符完整值 binding=dbaea0c4d96764c5…
+  [ok  ] 客户端重算值 == 服务端线路返回值（require 逐字节比对，64 字符完整值）
+  [ok  ] 服务端日志独立记录的绑定前缀一致（16 字符，日志截断）
+  [ok  ] 服务端回填 assignedNodeId=dsn:05240769db15a043be3e49895749f349（= 客户端身份）
+  [ok  ] assignedVirtualIpv4=10.144.144.201（由客户端 node_id 派生）
+         requiresReattest=true（001Q 结论：attestation 未实现时如实要求重出示）
+
+-- C -> B  (client=dsn:08f9c2b8441a4c9b678c495f181d090b  server=dsn:05240769db15a043be3e49895749f349 @ 10.144.144.201)
+  [ok  ] 客户端重算完成，64 字符完整值 binding=8281f396bc81b49c…
+  [ok  ] 客户端重算值 == 服务端线路返回值（require 逐字节比对，64 字符完整值）
+  [ok  ] 服务端日志独立记录的绑定前缀一致（16 字符，日志截断）
+  [ok  ] 服务端回填 assignedNodeId=dsn:08f9c2b8441a4c9b678c495f181d090b（= 客户端身份）
+  [ok  ] assignedVirtualIpv4=10.144.144.153（由客户端 node_id 派生）
+         requiresReattest=true（001Q 结论：attestation 未实现时如实要求重出示）
+
+== 握手矩阵汇总：6/6 通过，0 项失败
+PASS: 3 对两两组合全部完成 mTLS 握手，绑定三输入双侧逐字节一致

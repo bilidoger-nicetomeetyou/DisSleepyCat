@@ -1,0 +1,73 @@
+==============================================================
+任务 B  .gitignore 精确例外（R-34 家族）
+==============================================================
+日期: 2026-10-15T08:03:53Z
+
+--- B.1 修改前基线 ---
+  .gitignore 第 70-80 行:
+         1	# GATE-04 对仓库内密钥材料的扫描是**独立于 .gitignore** 的第二道防线；
+         2	# .gitignore 只是第一道，且它的失效方向是"漏拦"而非"误拦"，故必须保持精确。
+         3	
+         4	# --- 网络 ---
+         5	network/easytier/*.state
+         6	*.log
+         7	logs/
+         8	
+         9	# --- 工具链缓存 ---
+        10	.tools/
+        11	/tmp/
+
+  当前忽略判定:
+    CARD-DIST-001 evidence/setup.log : .gitignore:75:*.log	framework/docs/CARD-DIST-001/evidence/setup.log
+    /tmp/foo.log                    : 未忽略
+
+--- B.2 修改后验证（两条强制判据）---
+
+  ① 仓库内 evidence 日志必须**不再**被忽略
+    CARD-DIST-001/evidence/setup.log      : ✅ 未被忽略
+    CARD-ANDROID-NET-001/evidence/T1...log : ✅ 未被忽略
+
+  ② 全局 *.log 必须**仍然**被忽略
+    /tmp/foo.log (卡片原文命令)             : 未忽略（该路径在仓库外，仓库规则本就不适用）
+    仓库根 foo.log (更有意义的对照)        : ✅ 仍被忽略
+    仓库内散落日志 build.log               : ✅ 仍被忽略
+
+  --- check-ignore -v 原始输出 ---
+$ git check-ignore -v framework/docs/CARD-DIST-001/evidence/setup.log
+    .gitignore:88:!framework/docs/**/evidence/*.log	framework/docs/CARD-DIST-001/evidence/setup.log
+    （无输出 = 未被忽略，符合预期）
+
+$ git check-ignore -v foo.log
+    .gitignore:75:*.log	foo.log
+
+--- B.3 例外的作用范围（只有 evidence/ 放行）---
+    framework/docs/X/evidence/a.log                放行
+    framework/docs/X/b.log                         仍忽略
+    framework/evidence/c.log                       仍忽略
+    framework/docs/X/evidence/nested/d.log         仍忽略
+
+--- B.4 .gitignore 改动 diff ---
+  diff --git a/.gitignore b/.gitignore
+  index b3c9f17..5522e0d 100644
+  --- a/.gitignore
+  +++ b/.gitignore
+  @@ -73,6 +73,19 @@ K_framework.*
+   # --- 网络 ---
+   network/easytier/*.state
+   *.log
+  +# 例外：evidence/ 下的 .log 是**交付物**，不是散落的运行日志。
+  +#
+  +# 背景：上面第 68 行已有 `!framework/**`，但 gitignore 是**最后匹配者胜**，
+  +# 而 `*.log` 写在它之后，于是把 `framework/**` 下的 .log 全部重新忽略了 ——
+  +# 结果是 CARD-DIST-001 的 8 份 evidence/*.log 实际从未入库。
+  +#
+  +# 为什么用精确例外而不是放宽 `*.log`：
+  +#   * `*.log` 拦的是**运行期日志**（可能含网络配置、口令回显）。
+  +#     GATE-04 的密钥扫描是独立于 .gitignore 的第二道防线，
+  +#     但少一道拦阻就少一层（R-34 家族：.gitignore 必须精确）。
+  +#   * 本例外只放行 `framework/docs/**/evidence/` 这一个已审计目录，
+  +#     不影响任何其他位置的 *.log。
+  +!framework/docs/**/evidence/*.log
+   logs/
+   
+   # --- 工具链缓存 ---

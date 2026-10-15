@@ -1,0 +1,17 @@
+== 节点 A  node_id=dsn:74b0ce412c88c2ffcf438ef43dcea25e  ip=10.144.144.237
+== 节点 B  node_id=dsn:05240769db15a043be3e49895749f349  ip=10.144.144.201
+== 节点 C  node_id=dsn:08f9c2b8441a4c9b678c495f181d090b  ip=10.144.144.153
+== server-jvm.jar sha256=d8044954ed86131ec6595882a8365b4e8313eed0ccf3b13d9d6e27049dd752dc
+== 等待虚拟网成形（最多 90s）
+   node-a tun0=10.144.144.237/24
+   node-b tun0=10.144.144.201/24
+   node-c tun0=10.144.144.153/24
+== 等待三个 responder **从对端可达**（最多 90s）
+   dsc-et-node-b -> 10.144.144.237:8443 可达
+   dsc-et-node-c -> 10.144.144.237:8443 可达
+   dsc-et-node-a -> 10.144.144.201:8443 可达
+   dsc-et-node-a -> 10.144.144.153:8443 可达
+OK: 3 节点拓扑已就绪
+   A dsn:74b0ce412c88c2ffcf438ef43dcea25e  10.144.144.237
+   B dsn:05240769db15a043be3e49895749f349  10.144.144.201
+   C dsn:08f9c2b8441a4c9b678c495f181d090b  10.144.144.153

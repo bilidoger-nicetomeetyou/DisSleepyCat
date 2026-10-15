@@ -1,0 +1,19 @@
+==============================================================
+T3  本地 2.6.4 二进制静态分析（Phase 1 · 第 3 项的前置）
+  —— 目的：判定 TLS 后端 / TUN 依赖 / 动态链接面，为 T2 押注定向
+==============================================================
+
+--- T3.1 文件类型与链接方式 ---
+  /tmp/opencode/easytier-core-2.6.4: ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), statically linked, no section header
+
+  ldd（动态依赖）:
+    	not a dynamic executable
+
+--- T3.2 TLS 后端判定（关键结论的依据）---
+  命令: strings easytier-core | grep -iE 'rustls|openssl|boringtun|ring' | head -N
+
+  boringssl/rustls 符号表片段:
+
+--- T3.3 TUN / 网络接口依赖 ---
+
+--- T3.4 版本字面量 ---

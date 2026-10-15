@@ -1,0 +1,99 @@
+==============================================================
+任务 C  提交（用 git ls-files 验证，不用 ls）
+==============================================================
+日期: 2026-10-15T08:04:38Z
+
+--- C.1 暂存前：磁盘上的交付物计数（仅供参考，不作为验证）---
+  CARD-DIST-001/evidence       : 8 份
+  CARD-ANDROID-NET-001/evidence: 23 份
+
+--- C.2 git status（确认暂存范围）---
+warning: in the working copy of 'framework/docs/CARD-ANDROID-NET-001/evidence/P1-P4-other-paths.log', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'framework/docs/CARD-ANDROID-NET-001/evidence/crate-provenance.log', CRLF will be replaced by LF the next time Git touches it
+  M  .gitignore
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P0-crates-io.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P0b-crates-index.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P0c-crate-contents.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P0d-crate-standalone.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P0e-deps-tls.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P0f-version-compat.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P1-P4-other-paths.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/P1b-api-cost.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T1-smoke-test.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T2-easytier-build.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T2b-protoc.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T2c-wkt-protos.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T2d-cdylib.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T3-static-analysis.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T3b-tls-backend.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/T3e-so-verification.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/TC1-rustup.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/TC2-android-target.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/TC3a-ndk-discovery.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/TC3b-ndk-install.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/crate-provenance.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/git-ls-files.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/gitignore-verify.log
+  A  framework/docs/CARD-ANDROID-NET-001/report.md
+  A  framework/docs/CARD-DIST-001/evidence/setup.log
+  A  framework/docs/CARD-DIST-001/evidence/up.log
+  A  framework/docs/CARD-DIST-001/evidence/verify-arbitration.log
+  A  framework/docs/CARD-DIST-001/evidence/verify-capacity.log
+  A  framework/docs/CARD-DIST-001/evidence/verify-handshake.log
+  A  framework/docs/CARD-DIST-001/evidence/verify-idempotent-down.log
+  A  framework/docs/CARD-DIST-001/evidence/verify-idempotent-up.log
+  A  framework/docs/CARD-DIST-001/evidence/verify.log
+
+==============================================================
+任务 C（强制验证）  用 git ls-files 逐条列举
+  —— 本卡核心纪律：不用 ls 验证入库
+==============================================================
+
+$ git ls-files framework/docs/CARD-DIST-001/evidence/ | cat -n
+       1	framework/docs/CARD-DIST-001/evidence/setup.log
+       2	framework/docs/CARD-DIST-001/evidence/up.log
+       3	framework/docs/CARD-DIST-001/evidence/verify-arbitration.log
+       4	framework/docs/CARD-DIST-001/evidence/verify-capacity.log
+       5	framework/docs/CARD-DIST-001/evidence/verify-handshake.log
+       6	framework/docs/CARD-DIST-001/evidence/verify-idempotent-down.log
+       7	framework/docs/CARD-DIST-001/evidence/verify-idempotent-up.log
+       8	framework/docs/CARD-DIST-001/evidence/verify.log
+  小计 = 8 （预期 8）
+
+$ git ls-files framework/docs/CARD-ANDROID-NET-001/ | cat -n
+       1	framework/docs/CARD-ANDROID-NET-001/evidence/P0-crates-io.log
+       2	framework/docs/CARD-ANDROID-NET-001/evidence/P0b-crates-index.log
+       3	framework/docs/CARD-ANDROID-NET-001/evidence/P0c-crate-contents.log
+       4	framework/docs/CARD-ANDROID-NET-001/evidence/P0d-crate-standalone.log
+       5	framework/docs/CARD-ANDROID-NET-001/evidence/P0e-deps-tls.log
+       6	framework/docs/CARD-ANDROID-NET-001/evidence/P0f-version-compat.log
+       7	framework/docs/CARD-ANDROID-NET-001/evidence/P1-P4-other-paths.log
+       8	framework/docs/CARD-ANDROID-NET-001/evidence/P1b-api-cost.log
+       9	framework/docs/CARD-ANDROID-NET-001/evidence/T1-smoke-test.log
+      10	framework/docs/CARD-ANDROID-NET-001/evidence/T2-easytier-build.log
+      11	framework/docs/CARD-ANDROID-NET-001/evidence/T2b-protoc.log
+      12	framework/docs/CARD-ANDROID-NET-001/evidence/T2c-wkt-protos.log
+      13	framework/docs/CARD-ANDROID-NET-001/evidence/T2d-cdylib.log
+      14	framework/docs/CARD-ANDROID-NET-001/evidence/T3-static-analysis.log
+      15	framework/docs/CARD-ANDROID-NET-001/evidence/T3b-tls-backend.log
+      16	framework/docs/CARD-ANDROID-NET-001/evidence/T3e-so-verification.log
+      17	framework/docs/CARD-ANDROID-NET-001/evidence/TC1-rustup.log
+      18	framework/docs/CARD-ANDROID-NET-001/evidence/TC2-android-target.log
+      19	framework/docs/CARD-ANDROID-NET-001/evidence/TC3a-ndk-discovery.log
+      20	framework/docs/CARD-ANDROID-NET-001/evidence/TC3b-ndk-install.log
+      21	framework/docs/CARD-ANDROID-NET-001/evidence/crate-provenance.log
+      22	framework/docs/CARD-ANDROID-NET-001/evidence/git-ls-files.log
+      23	framework/docs/CARD-ANDROID-NET-001/evidence/gitignore-verify.log
+      24	framework/docs/CARD-ANDROID-NET-001/report.md
+  evidence 小计 = 23 （预期 20 原有 + 3 新增 = 23）
+
+--- 数量判据 ---
+  ✅ CARD-DIST-001 evidence = 8，与预期一致
+  ✅ CARD-ANDROID-NET-001 evidence = 23，与预期一致
+
+--- .gitignore 是否入库 ---
+  .gitignore
+
+--- 工作树是否干净（排除自引用日志的追加）---
+   M framework/docs/CARD-ANDROID-NET-001/evidence/git-ls-files.log
+  (除 git-ls-files.log 外应为空)

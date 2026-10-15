@@ -1,0 +1,31 @@
+==============================================================
+工具链 ① rustup + stable toolchain
+==============================================================
+
+--- ①.1 安装前基线 ---
+  cargo    cargo 1.99.0 (5f94df478 2026-08-27)
+  rustc    rustc 1.99.0 (b940084d7 2026-09-28)
+  rustup   rustup 1.29.1 (d95a37b6a 2026-08-13)
+
+--- ①.2 安装 rustup（minimal profile，不改 shell rc）---
+  下载 rustup-init.sh 成功（29915 字节）
+  CC = None
+  cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+  cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+  CRATE_CC_NO_DEFAULTS = None
+  cargo:rerun-if-env-changed=CFLAGS
+  CFLAGS = None
+  cargo:rerun-if-env-changed=HOST_CFLAGS
+  HOST_CFLAGS = None
+  cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+  CFLAGS_x86_64_unknown_linux_gnu = None
+  cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+  CFLAGS_x86_64-unknown-linux-gnu = None
+
+--- ①.3 判据：版本号真的打印出来（不是「下载成功」）---
+  cargo    cargo 1.99.0 (5f94df478 2026-08-27)
+  rustc    rustc 1.99.0 (b940084d7 2026-09-28)
+  rustup   rustup 1.29.1 (d95a37b6a 2026-08-13)
+
+--- ①.4 已安装 target ---
+  x86_64-unknown-linux-gnu

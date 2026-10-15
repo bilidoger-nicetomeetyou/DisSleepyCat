@@ -73,6 +73,19 @@ K_framework.*
 # --- 网络 ---
 network/easytier/*.state
 *.log
+# 例外：evidence/ 下的 .log 是**交付物**，不是散落的运行日志。
+#
+# 背景：上面第 68 行已有 `!framework/**`，但 gitignore 是**最后匹配者胜**，
+# 而 `*.log` 写在它之后，于是把 `framework/**` 下的 .log 全部重新忽略了 ——
+# 结果是 CARD-DIST-001 的 8 份 evidence/*.log 实际从未入库。
+#
+# 为什么用精确例外而不是放宽 `*.log`：
+#   * `*.log` 拦的是**运行期日志**（可能含网络配置、口令回显）。
+#     GATE-04 的密钥扫描是独立于 .gitignore 的第二道防线，
+#     但少一道拦阻就少一层（R-34 家族：.gitignore 必须精确）。
+#   * 本例外只放行 `framework/docs/**/evidence/` 这一个已审计目录，
+#     不影响任何其他位置的 *.log。
+!framework/docs/**/evidence/*.log
 logs/
 
 # --- 工具链缓存 ---

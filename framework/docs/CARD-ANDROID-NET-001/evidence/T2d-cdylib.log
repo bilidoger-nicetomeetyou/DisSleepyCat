@@ -1,0 +1,21 @@
+==============================================================
+T2.6  产出 **cdylib**（.so）—— 这才是第 3 项要的形态
+==============================================================
+
+--- T2.5 上一轮产物（rlib）---
+  大小: 45010444 字节
+  target/aarch64-linux-android/release/libeasytier.rlib: current ar archive
+
+--- T2.6 切到 cdylib 并重建 ---
+  改动: 在 Cargo.toml 的 [lib] 段加 crate-type = ["cdylib"]
+  （这是**我们构建树**内的构建配置，不是改上游冻结面）
+  [lib]
+  crate-type = ["cdylib"]
+  name = "easytier"
+  path = "src/lib.rs"
+  test = false
+  
+  开始: 2026-10-15T07:50:28Z
+      Finished `release` profile [optimized] target(s) in 11.68s
+  退出码=0
+  结束: 2026-10-15T07:50:40Z

@@ -1,0 +1,34 @@
+== 名册（来自真实拓扑，0600，不含任何秘密）
+   dsn:74b0ce412c88c2ffcf438ef43dcea25e
+   dsn:05240769db15a043be3e49895749f349
+   dsn:08f9c2b8441a4c9b678c495f181d090b
+
+== 仲裁探针输出
+   # witness-probe  nodes=3  threshold=2
+     [ok  ] witness/0	见证=0(不同=0)	settled=false	期望=false	0 个见证
+     [ok  ] witness/1	见证=1(不同=1)	settled=false	期望=false	1 个见证
+     [ok  ] witness/2	见证=2(不同=2)	settled=true	期望=true	2 个见证
+     [ok  ] witness/3	见证=3(不同=3)	settled=true	期望=true	3 个见证
+     [ok  ] witness/dup	见证=3(不同=2)	settled=true	期望=true	[A,A,B] 去重后 2 个 —— 恰好达标
+   # settled 可读: acct-witness/2,acct-witness/3,acct-witness/dup
+     [ok  ] witness/dup-same	见证=[同一节点 x2](不同=1)	settled=false	期望=false
+   # mismatches=0
+
+== 判据（逐条独立复核，不只看探针的 mismatches 计数）
+  [ok  ] witness/0  settled=false
+  [ok  ] witness/1  settled=false
+  [ok  ] witness/2  settled=true
+  [ok  ] witness/3  settled=true
+  [ok  ] witness/dup  settled=true
+  [ok  ] witness/dup-same  settled=false
+
+== 法定数
+  [ok  ] WITNESS_THRESHOLD=2（冻结契约 ≥2）
+
+== 覆盖边界（据实）
+  ✓ 在**真实 3 节点 node_id** 下，账本对 0/1/2/3 见证的 settled 判定
+  ✓ 否定用例 [A,A] 证明法定数按**不同节点**计数，而非按列表长度
+  ✗ **未**验证跨节点见证凭证的网络传输 —— 仓库内不存在该协议（见上方声明）
+  ✗ **未**验证「谁有资格作证」—— 无签名/背书语义，只有 node_id 字符串
+
+PASS: 仲裁四种情形（0/1/2/3 见证）全部正确

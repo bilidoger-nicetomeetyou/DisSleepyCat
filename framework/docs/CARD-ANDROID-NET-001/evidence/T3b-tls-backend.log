@@ -1,0 +1,32 @@
+--- T3.5 二进制是否被压缩/加壳（影响静态分析可行性）---
+  UPX 标记:
+    jzUPX!
+    uPx%jT
+    uPX]
+  尾部魔数:
+    0000000 016 026 016  \n 273 370 350 264 030   A 206   \ 270 333 277 001
+    0000020 344   T   s  \0 270 333 277 001  \0  \0  \0   N 364  \0  \0  \0
+  ELF header 段数:
+      Type:                              DYN (Shared object file)
+      Section header string table index: 0
+
+  结论：静态链接 + 无 section header + strings 几乎无有效符号
+        ⇒ 2.6.4 二进制**不适合**做 TLS 后端判定。
+        T3 的该项判定改用 2.0.3 **源码**（见 T3.6），结论依据更硬。
+
+--- T3.6 TLS 后端判定（改用 2.0.3 源码，逐条给命令与输出）---
+  命令: grep -nE '^\[dependencies\.' Cargo.toml | grep -iE 'tls|ssl|boring|rustls'
+    87:[dependencies.boringtun]
+    220:[dependencies.rustls]
+    274:[dependencies.tokio-rustls]
+
+  命令: grep -rn 'openssl' Cargo.toml
+
+  命令: grep -rn 'openssl' --include=*.rs src/ | head
+
+  命令: grep -rn 'boringtun' --include=*.rs src/ | head
+    src/tunnel/wireguard.rs:12:use boringtun::{
+    src/tunnel/wireguard.rs:768:    use boringtun::*;
+
+  命令: grep -rn 'rustls' --include=*.rs src/ | wc -l
+    命中行数: 22

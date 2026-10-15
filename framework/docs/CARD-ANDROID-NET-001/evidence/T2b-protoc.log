@@ -1,0 +1,16 @@
+==============================================================
+T2 补充  获取构建期宿主工具 protoc
+  —— 定位: build.rs:151 的 .unwrap() 是**无条件**的，
+     与目标平台无关，故必须在宿主上提供 protoc。
+     这**不是** Android 运行时依赖，只是构建期工具。
+==============================================================
+
+--- 获取渠道: Maven Central（Google 官方 protobuf 发布渠道，非镜像）---
+  URL: https://repo1.maven.org/maven2/com/google/protobuf/protoc/3.25.5/protoc-3.25.5-linux-x86_64.exe
+  大小: 8852624 字节
+  sha256: d69b0a9ac8264bb3d464ae22742430943aa0a6cdf3734180af5a607c0bf8adaa
+
+--- 判据：真的能跑（不是「下载成功」）---
+  dsc-tools/bin/protoc: ELF 64-bit LSB executable, x86-64, version 1 (GNU/Linux), statically linked, for GNU/Linux 2.6.32, not stripped
+  libprotoc 25.5
+  注：扩展名是 .exe 但内容是 Linux ELF（Maven 按平台命名的惯例）

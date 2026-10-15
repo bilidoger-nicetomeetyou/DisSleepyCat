@@ -1,0 +1,71 @@
+==============================================================
+P0.8  crate 2.0.3 能否**独立**构建（关键：是否有缺失的兄弟 crate）
+==============================================================
+
+--- 顶层结构 ---
+  Cargo.lock
+  Cargo.toml
+  Cargo.toml.orig
+  LICENSE
+  README.md
+  README_CN.md
+  assets
+  build.rs
+  locales
+  src
+  third_party
+
+--- Cargo.toml 的 package / lib / cdylib / 路径依赖 ---
+  12:[package]
+  13:edition = "2021"
+  15:name = "easytier"
+  16:version = "2.0.3"
+  39:[lib]
+  40:name = "easytier"
+  41:path = "src/lib.rs"
+  44:[[bin]]
+  45:name = "easytier-cli"
+  46:path = "src/easytier-cli.rs"
+  49:[[bin]]
+  50:name = "easytier-core"
+  51:path = "src/easytier-core.rs"
+  53:[dependencies.aes-gcm]
+  54:version = "0.10.3"
+  57:[dependencies.anyhow]
+  58:version = "1.0"
+  60:[dependencies.async-recursion]
+  61:version = "1.0.5"
+  63:[dependencies.async-ringbuf]
+  64:version = "0.3.1"
+  66:[dependencies.async-stream]
+  67:version = "0.3.5"
+  69:[dependencies.async-trait]
+  70:version = "0.1.74"
+  72:[dependencies.atomic-shim]
+  73:version = "0.2.0"
+  75:[dependencies.atomicbox]
+  76:version = "0.4.0"
+  78:[dependencies.auto_impl]
+  79:version = "1.1.0"
+  81:[dependencies.base64]
+  82:version = "0.22"
+  84:[dependencies.bitflags]
+  85:version = "2.5"
+  87:[dependencies.boringtun]
+  88:version = "0.6.1"
+  92:[dependencies.bytecodec]
+  93:version = "0.4.15"
+  95:[dependencies.byteorder]
+
+--- 所有 path 依赖（这些若不在包内则无法独立构建）---
+  41:path = "src/lib.rs"
+  46:path = "src/easytier-cli.rs"
+  51:path = "src/easytier-core.rs"
+
+--- 是否有 workspace 声明 ---
+
+--- 包内是否存在被引用的兄弟目录 ---
+  easytier-core        **缺失**
+  easytier-common      **缺失**
+  easytier-cli         **缺失**
+  easytier-gui         **缺失**

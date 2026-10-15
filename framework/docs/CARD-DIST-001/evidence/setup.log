@@ -1,0 +1,6 @@
+== 物料目录: /tmp/opencode/dsc-state-3node
+== 网络名/secret 已生成（per-deployment，0600，不打印 secret）
+== 三节点身份/TLS 密钥已生成（0600）
+Picked up JAVA_TOOL_OPTIONS: -Djdk.net.hosts.file=/tmp/opencode/hosts
+== 信任库已合并（trustedCertEntry=3, PrivateKeyEntry=0，口令与 TLS 库同）
+OK

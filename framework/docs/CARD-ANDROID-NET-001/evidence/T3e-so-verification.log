@@ -1,0 +1,30 @@
+==============================================================
+T3  .so 产物核验（回答第 3 项：能否编译为 Android 可加载的 .so）
+==============================================================
+
+--- 文件属性 ---
+  大小:       585488 字节
+  target/aarch64-linux-android/release/libeasytier.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, for Android 21, built by NDK r27d (13750724), not stripped
+  sha256:    18d3685d2d2e2d6cd452d3136aea8e235aa08d774afa08820528a33bec7dcb3d
+
+--- 动态依赖（决定能否在真机 loadLibrary）---
+    libdl.so
+    libc.so
+  ↑ 若出现非 Android 系统库（如 libc++_shared.so），则需额外打包
+
+--- Android 系统库核对 ---
+    libc.so              需要
+    libdl.so             需要
+    libm.so              不需要
+    libc++_shared.so     不需要
+
+--- 是否为 position-independent（Android 强制要求）---
+    Type:                              DYN (Shared object file)
+   0x000000000000001e (FLAGS)              BIND_NOW
+   0x000000006ffffffb (FLAGS_1)            Flags: NOW
+
+--- 最小 SONAME ---
+
+--- 导出符号中与 Android 入口相关的部分 ---
+  导出符号总数: 0
+  （Phase 2 的 JNI 入口需自行添加，当前是 easytier 原生导出）

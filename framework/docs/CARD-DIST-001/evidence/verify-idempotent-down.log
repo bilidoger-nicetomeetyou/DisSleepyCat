@@ -1,0 +1,47 @@
+== 停止幂等测试（验收 7）—— 修正 down.sh 的存在性判据后重跑
+
+-- 第 1 次 down.sh（当前无容器）
+   == 停止容器
+      跳过 dsc-responder-a（不存在）
+      跳过 dsc-responder-b（不存在）
+      跳过 dsc-responder-c（不存在）
+      跳过 dsc-et-node-a（不存在）
+      跳过 dsc-et-node-b（不存在）
+      跳过 dsc-et-node-c（不存在）
+   == 停止网络
+      跳过 dsc-minimal-3node（不存在或仍有端点）
+   == 清理临时名册（非密钥物料）
+      跳过 witness-roster.txt（不存在）
+      跳过 witness-roster-2.txt（不存在）
+   == 残留检查（验收 7 的判据）
+      残留容器: 0
+      残留网络: 0
+   == 保留密钥物料于 /tmp/opencode/dsc-state-3node（node_id / 虚拟 IP 由其派生；删之即换身份）
+   
+   OK: 停止完成（幂等）
+   退出码=0
+
+-- 第 2 次 down.sh
+   == 停止容器
+      跳过 dsc-responder-a（不存在）
+      跳过 dsc-responder-b（不存在）
+      跳过 dsc-responder-c（不存在）
+      跳过 dsc-et-node-a（不存在）
+      跳过 dsc-et-node-b（不存在）
+      跳过 dsc-et-node-c（不存在）
+   == 停止网络
+      跳过 dsc-minimal-3node（不存在或仍有端点）
+   == 清理临时名册（非密钥物料）
+      跳过 witness-roster.txt（不存在）
+      跳过 witness-roster-2.txt（不存在）
+   == 残留检查（验收 7 的判据）
+      残留容器: 0
+      残留网络: 0
+   == 保留密钥物料于 /tmp/opencode/dsc-state-3node（node_id / 虚拟 IP 由其派生；删之即换身份）
+   
+   OK: 停止完成（幂等）
+   退出码=0
+
+-- 独立残留检查
+   容器: [空=无残留]
+   网络: 无

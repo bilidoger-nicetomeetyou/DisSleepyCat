@@ -1,0 +1,70 @@
+== 验收 1：拓扑 —— 3 节点虚拟 IP 各自不同且落在 10.144.144.2-254
+  [ok  ] 节点 A  10.144.144.237 在冻结可分配区间 10.144.144.2-254
+  [ok  ] 节点 A  node_id 形态 dsn:74b0ce412c88c2ffcf438ef43dcea25e
+  [ok  ] 节点 B  10.144.144.201 在冻结可分配区间 10.144.144.2-254
+  [ok  ] 节点 B  node_id 形态 dsn:05240769db15a043be3e49895749f349
+  [ok  ] 节点 C  10.144.144.153 在冻结可分配区间 10.144.144.2-254
+  [ok  ] 节点 C  node_id 形态 dsn:08f9c2b8441a4c9b678c495f181d090b
+  [ok  ] 三个虚拟 IP 互不相同（3/3）
+== 验收 1（续）：tun0 实配地址 == 派生地址
+  [ok  ] node-a tun0=10.144.144.237 与派生地址一致
+  [ok  ] node-b tun0=10.144.144.201 与派生地址一致
+  [ok  ] node-c tun0=10.144.144.153 与派生地址一致
+== 验收 2：连通 —— easytier-cli peer list 全连接
+  --- node-a ---
+    | ipv4              | hostname | cost  | lat(ms) | loss | rx       | tx       | tunnel | NAT              | version        |
+    |-------------------|----------|-------|---------|------|----------|----------|--------|------------------|----------------|
+    | 10.144.144.237/24 | node-a   | Local | -       | -    | -        | -        | -      | SymmetricEasyInc | 2.6.4-8428a89d |
+    | 10.144.144.153/24 | node-c   | p2p   | 0.18    | 0.0% | 4.36 kB  | 4.78 kB  | tcp    | SymmetricEasyInc | 2.6.4-8428a89d |
+    | 10.144.144.201/24 | node-b   | p2p   | 0.89    | 0.0% | 14.15 kB | 15.59 kB | tcp    | SymmetricEasyInc | 2.6.4-8428a89d |
+  --- node-b ---
+    | ipv4              | hostname | cost  | lat(ms) | loss | rx       | tx       | tunnel | NAT              | version        |
+    |-------------------|----------|-------|---------|------|----------|----------|--------|------------------|----------------|
+    | 10.144.144.201/24 | node-b   | Local | -       | -    | -        | -        | -      | SymmetricEasyInc | 2.6.4-8428a89d |
+    | 10.144.144.153/24 | node-c   | p2p   | 0.64    | 0.0% | 3.29 kB  | 3.60 kB  | tcp    | SymmetricEasyInc | 2.6.4-8428a89d |
+    | 10.144.144.237/24 | node-a   | p2p   | 0.13    | 0.0% | 14.29 kB | 15.43 kB | tcp    | SymmetricEasyInc | 2.6.4-8428a89d |
+  --- node-c ---
+    | ipv4              | hostname | cost  | lat(ms) | loss | rx      | tx      | tunnel | NAT              | version        |
+    |-------------------|----------|-------|---------|------|---------|---------|--------|------------------|----------------|
+    | 10.144.144.153/24 | node-c   | Local | -       | -    | -       | -       | -      | SymmetricEasyInc | 2.6.4-8428a89d |
+    | 10.144.144.201/24 | node-b   | p2p   | 0.10    | 0.0% | 3.22 kB | 3.67 kB | tcp    | SymmetricEasyInc | 2.6.4-8428a89d |
+    | 10.144.144.237/24 | node-a   | p2p   | 0.10    | 0.0% | 4.27 kB | 4.85 kB | tcp    | SymmetricEasyInc | 2.6.4-8428a89d |
+  --- 连接类型判定（cost 列：Local / p2p / relay）---
+  [ok  ] node-a 看到 2 个对端（全连接）
+           对端 node-c (10.144.144.153/24)  cost=p2p  tunnel=tcp
+           对端 node-b (10.144.144.201/24)  cost=p2p  tunnel=tcp
+  [ok  ] node-b 看到 2 个对端（全连接）
+           对端 node-c (10.144.144.153/24)  cost=p2p  tunnel=tcp
+           对端 node-a (10.144.144.237/24)  cost=p2p  tunnel=tcp
+  [ok  ] node-c 看到 2 个对端（全连接）
+           对端 node-b (10.144.144.201/24)  cost=p2p  tunnel=tcp
+           对端 node-a (10.144.144.237/24)  cost=p2p  tunnel=tcp
+  本次实测出现的 cost 取值（对端行）：p2p 
+  [ok  ] 全部对端为 **P2P 直连**（cost=p2p）—— 判据取自 EasyTier 自身的 peer 表
+== 验收 2（续）：三节点两两 ICMP 可达
+  [ok  ] node-a -> 10.144.144.201  0% 丢包
+  [ok  ] node-a -> 10.144.144.153  0% 丢包
+  [ok  ] node-b -> 10.144.144.237  0% 丢包
+  [ok  ] node-b -> 10.144.144.153  0% 丢包
+  [ok  ] node-c -> 10.144.144.237  0% 丢包
+  [ok  ] node-c -> 10.144.144.201  0% 丢包
+== 验收 4：发现 —— PeerDirectory 在 3 节点下解析出的虚拟 IP 与实际一致
+    # peer-resolve  roster=/roster.txt  nodes=3  leaseMs=600000
+    dsn:74b0ce412c88c2ffcf438ef43dcea25e	10.144.144.237	true	CAPABILITY_INFERENCE	discover->dsn:74b0ce412c88c2ffcf438ef43dcea25e
+    dsn:05240769db15a043be3e49895749f349	10.144.144.201	true	CAPABILITY_INFERENCE	discover->dsn:74b0ce412c88c2ffcf438ef43dcea25e
+    dsn:08f9c2b8441a4c9b678c495f181d090b	10.144.144.153	true	CAPABILITY_INFERENCE	discover->dsn:74b0ce412c88c2ffcf438ef43dcea25e
+    # routable=3/3
+  [ok  ] 发现 a：dsn:74b0ce412c88c2ffcf438ef43dcea25e -> 10.144.144.237（与派生地址及实际 tun0 三方一致）
+  [ok  ] 发现 b：dsn:05240769db15a043be3e49895749f349 -> 10.144.144.201（与派生地址及实际 tun0 三方一致）
+  [ok  ] 发现 c：dsn:08f9c2b8441a4c9b678c495f181d090b -> 10.144.144.153（与派生地址及实际 tun0 三方一致）
+  [ok  ] PeerDirectory 发现了全部 3 个对端（3/3）
+  [ok  ] peer-resolve 退出码 0
+== 覆盖边界（据实，不美化）
+  ✓ 3 节点虚拟网、全连接、两两握手（本卡其余脚本）
+  ✗ Android 端节点            —— 属 CARD-ANDROID-NODE-001，不在本卡
+  ✗ 跨宿主机                 —— 三容器同一 docker bridge
+  ✗ 对称 NAT / CGNAT 打洞     —— 本环境无此链路，故不声称 NAT 穿透
+  ✗ ≥4 节点                  —— 本卡为最小可验证规模；3 节点已能区分
+                                「恰好 2 个」与「≥2 个」见证
+
+PASS: 验收 1、2 通过（覆盖范围见上）

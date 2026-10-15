@@ -1,0 +1,89 @@
+==============================================================
+P0.9  依赖全景：TLS 后端 / 平台相关 / 构建脚本
+==============================================================
+
+--- TLS / 加密相关依赖 ---
+  63:[dependencies.async-ringbuf]
+  87:[dependencies.boringtun]
+  210:[dependencies.ring]
+  214:[dependencies.ringbuf]
+  220:[dependencies.rustls]
+  274:[dependencies.tokio-rustls]
+
+--- 平台/系统相关依赖 ---
+  87:[dependencies.boringtun]
+  164:[dependencies.nix]
+  246:[dependencies.socket2]
+  249:[dependencies.stun_codec]
+  258:[dependencies.tachyonix]
+  290:[dependencies.tokio-websockets]
+  319:[dependencies.tun]
+
+--- build.rs 内容（构建期做了什么）---
+  #[cfg(target_os = "windows")]
+  use std::{env, io::Cursor, path::PathBuf};
+  
+  #[cfg(target_os = "windows")]
+  struct WindowsBuild {}
+  
+  #[cfg(target_os = "windows")]
+  impl WindowsBuild {
+      fn check_protoc_exist() -> Option<PathBuf> {
+          let path = env::var_os("PROTOC").map(PathBuf::from);
+          if path.is_some() && path.as_ref().unwrap().exists() {
+              return path;
+          }
+  
+          let path = env::var_os("PATH").unwrap_or_default();
+          for p in env::split_paths(&path) {
+              let p = p.join("protoc.exe");
+              if p.exists() && p.is_file() {
+                  return Some(p);
+              }
+          }
+  
+          None
+      }
+  
+      fn get_cargo_target_dir() -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+          let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+          let profile = std::env::var("PROFILE")?;
+          let mut target_dir = None;
+          let mut sub_path = out_dir.as_path();
+          while let Some(parent) = sub_path.parent() {
+              if parent.ends_with(&profile) {
+                  target_dir = Some(parent);
+                  break;
+              }
+              sub_path = parent;
+          }
+          let target_dir = target_dir.ok_or("not found")?;
+          Ok(target_dir.to_path_buf())
+      }
+
+--- src/lib.rs 暴露的模块 ---
+  mod arch;
+  mod connector;
+  mod gateway;
+  mod instance;
+  mod peer_center;
+  mod peers;
+  mod vpn_portal;
+  pub mod common;
+  pub mod launcher;
+  pub mod proto;
+  pub mod tunnel;
+  pub mod utils;
+  pub const VERSION: &str = common::constants::EASYTIER_VERSION;
+
+--- 是否有 Android 专用代码 ---
+  ./src/tunnel/common.rs:381:    #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+  ./src/launcher.rs:79:    #[cfg(target_os = "android")]
+  ./src/launcher.rs:80:    async fn run_routine_for_android(
+  ./src/launcher.rs:97:                    let res = Instance::setup_nic_ctx_for_android(
+  ./src/launcher.rs:175:        #[cfg(target_os = "android")]
+  ./src/launcher.rs:176:        Self::run_routine_for_android(&instance, &data, &mut tasks).await;
+  ./src/instance/virtual_nic.rs:109:    #[cfg(any(target_os = "linux", target_os = "android"))]
+  ./src/instance/virtual_nic.rs:393:    #[cfg(target_os = "android")]
+  ./src/instance/virtual_nic.rs:394:    pub async fn create_dev_for_android(
+  ./src/instance/virtual_nic.rs:748:    #[cfg(target_os = "android")]

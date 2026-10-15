@@ -1,0 +1,67 @@
+==============================================================
+P0.7  官方 crate 'easytier' 下载与内容勘察
+==============================================================
+
+--- 版本清单（稀疏索引全部行）---
+  "vers":"0.1.0"
+  "vers":"0.1.1"
+  "vers":"0.1.2"
+  "vers":"1.0.0"
+  "vers":"1.1.0"
+  "vers":"1.2.0"
+  "vers":"1.2.1"
+  "vers":"1.2.2"
+  "vers":"1.2.3"
+  "vers":"2.0.3"
+
+--- 下载 2.0.3 .crate ---
+  大小: 1314277 字节
+  sha256: d6bf22b6c9a09f179e8533fb60ad15c8381abd6ffecdab8f43e9c730a072e810
+  easytier-2.0.3.crate: gzip compressed data, was "easytier-2.0.3.crate", max compression, original size modulo 2^32 2819072
+
+--- 解包内容清单 ---
+  et-crate/easytier-2.0.3/third_party/wintun.dll
+  et-crate/easytier-2.0.3/third_party/Packet.lib
+  et-crate/easytier-2.0.3/third_party/Packet.dll
+  et-crate/easytier-2.0.3/src/vpn_portal/wireguard.rs
+  et-crate/easytier-2.0.3/src/vpn_portal/mod.rs
+  et-crate/easytier-2.0.3/src/utils.rs
+  et-crate/easytier-2.0.3/src/tunnel/wireguard.rs
+  et-crate/easytier-2.0.3/src/tunnel/websocket.rs
+  et-crate/easytier-2.0.3/src/tunnel/udp.rs
+  et-crate/easytier-2.0.3/src/tunnel/tcp.rs
+  et-crate/easytier-2.0.3/src/tunnel/stats.rs
+  et-crate/easytier-2.0.3/src/tunnel/ring.rs
+  et-crate/easytier-2.0.3/src/tunnel/quic.rs
+  et-crate/easytier-2.0.3/src/tunnel/packet_def.rs
+  et-crate/easytier-2.0.3/src/tunnel/mpsc.rs
+  et-crate/easytier-2.0.3/src/tunnel/mod.rs
+  et-crate/easytier-2.0.3/src/tunnel/insecure_tls.rs
+  et-crate/easytier-2.0.3/src/tunnel/filter.rs
+  et-crate/easytier-2.0.3/src/tunnel/common.rs
+  et-crate/easytier-2.0.3/src/tunnel/buf.rs
+  et-crate/easytier-2.0.3/src/tests/three_node.rs
+  et-crate/easytier-2.0.3/src/tests/mod.rs
+  et-crate/easytier-2.0.3/src/proto/tests.rs
+  et-crate/easytier-2.0.3/src/proto/tests.proto
+  et-crate/easytier-2.0.3/src/proto/rpc_types/mod.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_types/handler.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_types/error.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_types/descriptor.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_types/controller.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_types/__rt.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_impl/standalone.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_impl/service_registry.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_impl/server.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_impl/packet.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_impl/mod.rs
+  et-crate/easytier-2.0.3/src/proto/rpc_impl/client.rs
+  et-crate/easytier-2.0.3/src/proto/peer_rpc.rs
+  et-crate/easytier-2.0.3/src/proto/peer_rpc.proto
+  et-crate/easytier-2.0.3/src/proto/mod.rs
+  et-crate/easytier-2.0.3/src/proto/error.rs
+
+--- 文件总数与 Rust 源码行数 ---
+  文件数: 135
+  .rs 文件数: 106
+  .rs 总行数: 32229

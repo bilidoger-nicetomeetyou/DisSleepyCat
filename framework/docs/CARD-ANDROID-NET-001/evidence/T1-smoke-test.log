@@ -1,0 +1,16 @@
+==============================================================
+T1  最小交叉编译冒烟测试（cdylib -> aarch64-linux-android）
+==============================================================
+
+--- T1.1 构建 ---
+     Compiling t1probe v0.1.0 (/tmp/opencode/t1-probe)
+      Finished `release` profile [optimized] target(s) in 0.13s
+
+--- T1.2 判据：产物是 ARM64 共享库 ---
+  大小: 457824 字节
+  target/aarch64-linux-android/release/libt1probe.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, for Android 21, built by NDK r27d (13750724), not stripped
+  动态依赖:
+     0x0000000000000001 (NEEDED)             Shared library: [libdl.so]
+     0x0000000000000001 (NEEDED)             Shared library: [libc.so]
+  导出符号:
+    0000000000013de8 T dsc_probe_add

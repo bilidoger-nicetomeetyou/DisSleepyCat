@@ -1,0 +1,40 @@
+==============================================================
+P1..P4  其余源获取路径（计划要求逐条实测，据实报告）
+==============================================================
+
+--- P1  api.github.com contents API（响应体内联 base64，不跳 codeload）---
+  GET /repos/EasyTier/EasyTier/contents/README.md          200
+  响应体前 200 字符:
+    {"name":"README.md","path":"README.md","sha":"e0d7d4875391f84723402ef663eed899f3189f03","size":13214,"url":"https://api.github.com/repos/EasyTier/EasyTier/contents/README.md?ref=main","html_url":"http
+  是否内联内容（非跳转）:
+    ✅ 内联 base64 内容
+  速率限制（未认证）:
+    x-ratelimit-remaining: 59
+    access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, Deprecation, Sunset
+
+--- P2  releases 元数据（资产实际在 codeload，已知不可达）---
+  GET /repos/EasyTier/EasyTier/releases/latest             200
+  tag: v2.6.4
+  资产 URL（首 3 条）:
+    https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/app-arm-release.apk
+    https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/app-arm64-release.apk
+    https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/app-x86-release.apk
+
+--- P3  本地镜像 dsc-et:2.6.4 是否含源码 ---
+    easytier-cli
+    easytier-core
+    easytier-web
+    easytier-web-embed
+  容器内 .rs 文件数:     0
+
+--- P4  是否存在**可自证作者身份**的官方镜像（从严判据）---
+  判据: README/docs 指向、releases 元数据出现、或作者签名
+  crate 内 README 提到的仓库地址:
+    https://github.com/dswd/vpncloud
+    https://github.com/EasyTier/EasyTier/actions/workflows/core.yml
+    https://github.com/EasyTier/EasyTier/actions/workflows/core.yml/badge.svg
+    https://github.com/EasyTier/EasyTier/actions/workflows/gui.yml
+    https://github.com/EasyTier/EasyTier/actions/workflows/gui.yml/badge.svg
+    https://github.com/EasyTier/EasyTier/blob/main/CONTRIBUTING.md
+    https://github.com/EasyTier/EasyTier/blob/main/LICENSE
+    https://github.com/EasyTier/EasyTier/commits/main

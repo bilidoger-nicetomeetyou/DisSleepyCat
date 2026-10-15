@@ -1,0 +1,28 @@
+==============================================================
+工具链 ② Android target (aarch64-linux-android)
+==============================================================
+
+--- ②.1 安装 target ---
+  info: downloading component rust-std
+
+--- ②.2 判据：出现在 installed 列表里 ---
+  aarch64-linux-android
+  x86_64-unknown-linux-gnu
+
+--- ②.3 标准库是否真的落地 ---
+  aarch64-linux-android
+  components
+  etc
+  manifest-cargo-x86_64-unknown-linux-gnu
+  manifest-clippy-preview-x86_64-unknown-linux-gnu
+  manifest-rust-docs-x86_64-unknown-linux-gnu
+  manifest-rust-std-aarch64-linux-android
+  manifest-rust-std-x86_64-unknown-linux-gnu
+  manifest-rustc-x86_64-unknown-linux-gnu
+  manifest-rustfmt-preview-x86_64-unknown-linux-gnu
+  multirust-channel-manifest.toml
+  multirust-config.toml
+  rust-installer-version
+  x86_64-unknown-linux-gnu
+  aarch64 标准库目录:
+    /home/user/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/aarch64-linux-android

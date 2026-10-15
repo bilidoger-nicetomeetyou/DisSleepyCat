@@ -1,0 +1,38 @@
+==============================================================
+工具链 ③ Android NDK —— 经官方 sdkmanager 安装
+==============================================================
+
+--- ③.2 版本选择的理由（不默认取最新）---
+  候选: r30（清单里最新稳定） vs r27
+  选 **r27**，理由三条：
+    1. NDK r28+ 重构了 sysroot 布局，历史上导致较老 `cc` crate 构建失败；
+       而 easytier 依赖链里仍有 C 依赖（mimalloc-rust 等），需要考虑这点。
+    2. r27 支持 API 21+，满足 OnePlus 5T（API 29）。
+    3. 若 r27 失败，回退 r30；不一开始就赌最新。
+
+--- ③.3 安装（接受官方许可）---
+  WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Android CLI will be used instead.
+  The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
+  To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
+  
+  https://dl.google.com/android/repository/android-ndk-r27d-linux.zip...
+  Unzipping ndk/27.3.13750724......
+  退出码=0
+
+--- ③.4 判据：交叉 clang 存在且可执行 ---
+  NDK 根: /home/user/Android/Sdk/ndk/27.3.13750724
+  ✅ 目录存在
+    aarch64-linux-android21-clang
+    aarch64-linux-android21-clang++
+    aarch64-linux-android22-clang
+    aarch64-linux-android22-clang++
+    aarch64-linux-android23-clang
+    aarch64-linux-android23-clang++
+  clang 版本:
+    Android (13691557, +pgo, +bolt, +lto, +mlgo, based on r522817d) clang version 18.0.4 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)
+    Target: aarch64-unknown-linux-android21
+  sysroot:
+    /home/user/Android/Sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/21/
+    /home/user/Android/Sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/22/
+    /home/user/Android/Sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/23/
+    /home/user/Android/Sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/24/

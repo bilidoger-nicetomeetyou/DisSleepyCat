@@ -1,0 +1,71 @@
+== 基线：3 节点全在
+   （本脚本会逐个关停再恢复；若某轮失败，恢复仍会执行）
+
+== 关停节点 A（存活: B, C）
+   存活 EasyTier 节点数: 2（期望 2）
+   存活两节点已连通（轮询 2s 内收敛）
+   -- 真实观测：B -> C 握手
+      [ok  ] 握手成功，绑定=c7c47870ea82f1b6…（客户端 require 逐字节比对通过）
+      [ok  ] 反向握手成功，绑定=5f1438de35ecb73a…
+   -- 名册算术推导：存活 2 节点的仲裁
+      # witness-probe  nodes=2  threshold=2
+        [ok  ] witness/0	见证=0(不同=0)	settled=false	期望=false	0 个见证
+        [ok  ] witness/1	见证=1(不同=1)	settled=false	期望=false	1 个见证
+        [ok  ] witness/2	见证=2(不同=2)	settled=true	期望=true	2 个见证
+        [ok  ] witness/dup	见证=3(不同=2)	settled=true	期望=true	[A,A,B] 去重后 2 个 —— 恰好达标
+      # settled 可读: acct-witness/2,acct-witness/dup
+        [ok  ] witness/dup-same	见证=[同一节点 x2](不同=1)	settled=false	期望=false
+      # mismatches=0
+      [ok  ] 存活 2 个见证 -> settled=true（法定数恰好满足）
+      [!!] 仲裁余量恰好为 0：再掉任一节点即失去仲裁能力
+   -- 恢复节点 A
+      [ok  ] A 已恢复并可达
+
+== 关停节点 B（存活: A, C）
+   存活 EasyTier 节点数: 2（期望 2）
+   存活两节点已连通（轮询 2s 内收敛）
+   -- 真实观测：A -> C 握手
+      [ok  ] 握手成功，绑定=e4a7c76b543dd350…（客户端 require 逐字节比对通过）
+      [ok  ] 反向握手成功，绑定=78ded754d842b9a0…
+   -- 名册算术推导：存活 2 节点的仲裁
+      # witness-probe  nodes=2  threshold=2
+        [ok  ] witness/0	见证=0(不同=0)	settled=false	期望=false	0 个见证
+        [ok  ] witness/1	见证=1(不同=1)	settled=false	期望=false	1 个见证
+        [ok  ] witness/2	见证=2(不同=2)	settled=true	期望=true	2 个见证
+        [ok  ] witness/dup	见证=3(不同=2)	settled=true	期望=true	[A,A,B] 去重后 2 个 —— 恰好达标
+      # settled 可读: acct-witness/2,acct-witness/dup
+        [ok  ] witness/dup-same	见证=[同一节点 x2](不同=1)	settled=false	期望=false
+      # mismatches=0
+      [ok  ] 存活 2 个见证 -> settled=true（法定数恰好满足）
+      [!!] 仲裁余量恰好为 0：再掉任一节点即失去仲裁能力
+   -- 恢复节点 B
+      [ok  ] B 已恢复并可达
+
+== 关停节点 C（存活: A, B）
+   存活 EasyTier 节点数: 2（期望 2）
+   存活两节点已连通（轮询 2s 内收敛）
+   -- 真实观测：A -> B 握手
+      [ok  ] 握手成功，绑定=a631a0c09f594e27…（客户端 require 逐字节比对通过）
+      [ok  ] 反向握手成功，绑定=3506389f020d947f…
+   -- 名册算术推导：存活 2 节点的仲裁
+      # witness-probe  nodes=2  threshold=2
+        [ok  ] witness/0	见证=0(不同=0)	settled=false	期望=false	0 个见证
+        [ok  ] witness/1	见证=1(不同=1)	settled=false	期望=false	1 个见证
+        [ok  ] witness/2	见证=2(不同=2)	settled=true	期望=true	2 个见证
+        [ok  ] witness/dup	见证=3(不同=2)	settled=true	期望=true	[A,A,B] 去重后 2 个 —— 恰好达标
+      # settled 可读: acct-witness/2,acct-witness/dup
+        [ok  ] witness/dup-same	见证=[同一节点 x2](不同=1)	settled=false	期望=false
+      # mismatches=0
+      [ok  ] 存活 2 个见证 -> settled=true（法定数恰好满足）
+      [!!] 仲裁余量恰好为 0：再掉任一节点即失去仲裁能力
+   -- 恢复节点 C
+      [ok  ] C 已恢复并可达
+
+== 覆盖边界（据实）
+  ✓ 真实观测：关停任一节点后，其余两节点双向 mTLS 握手仍成功且绑定一致
+  △ 名册推导：存活 2 节点仍满足法定数（余量 0）—— 这是**推导**，
+    不是观测到「被关节点的见证真的不可达」（账本不联网）
+  ✗ 未验证多数派写入、拜占庭容忍、节点恢复后的账本对账
+    —— 本卡为 3 节点最小规模，未实现复本同步协议
+
+PASS: 验收 6 通过（三种关停位置均可用）
