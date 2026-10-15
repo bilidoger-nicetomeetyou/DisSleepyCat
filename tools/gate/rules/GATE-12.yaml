@@ -86,6 +86,24 @@ rules:
     timeout: 300
     severity: block
 
+  # --- CR-017：`regex_absent` 跳过二进制的行为自测 ---
+  #
+  # CR-017 给 `regex_absent` 加了「跳过二进制文件」判定。这是一条
+  # **会削弱门禁**的改动：实现若写错（例如手滑改成按扩展名跳过），
+  # 禁用词就能藏进任意非 .kt 文件绕过。
+  #
+  # 判据由 expect_assertions 钉死，且本文件被 G12-010 冻结 ——
+  # 「从自测里删掉某个场景」会被比对直接抓到（R-37 / R-21 家族）。
+  #
+  # 归属裁决（ARCH）：放 GATE-12 —— 冻结面完整性本就该在 GATE-12，
+  # 且不新增门禁组（约束 25）。
+  - id: G12-060
+    check: run_script
+    script: tools/gate/checks/regex-absent-binary-selftest.sh
+    expect_assertions: [CR017_binary_so_forbidden_skipped, CR017_kt_forbidden_caught, CR017_bin_extension_forbidden_skipped, CR017_noext_binary_skipped, CR017_binized_kt_skipped_known_limit, CR017_multibyte_boundary_not_misjudged]
+    timeout: 300
+    severity: block
+
   # hook 必须**真的调用**守卫，而不只是提到那个路径。
   # R-39 家族纪律：匹配赋值形态，不匹配裸标识符（否则注释里写一句就满足）。
   - id: G12-051

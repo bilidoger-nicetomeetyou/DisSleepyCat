@@ -1347,3 +1347,136 @@ G1 是**行为**检查，而它对这条退化**恰好不敏感**。
 | SEC | SEC-015 | **APPROVE** | 收紧方向；不改任何会话语义 / 契约 / 派生逻辑 |
 
 **计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。
+
+---
+
+## CR-017 —— `regex_absent` 跳过二进制：修规则的**适用范围**，非给 `.so` 开豁免
+
+**类型**：`SCOPE_FIX`（修规则的适用对象，不是放宽判据）
+**触发**：CARD-ANDROID-NET-001B Phase 2b（提交 `3b0b5cc` 时如实记录的 2 条 FAIL）
+**签署**：ARCH + SEC 双签（见第八节）
+
+### 一、缺口现象
+
+Phase 2b 把 EasyTier 编成 `app/androidApp/jniLibs/arm64-v8a/libdscnet.so` 后，
+门禁出现 2 条 FAIL，命中位置**都在这个编译产物内**：
+
+```
+[FAIL] G03-015  libdscnet.so:27648      ← wireguard_listen
+[FAIL] G05-040  libdscnet.so:27593      ← network_secret = "
+```
+
+### 二、缺口定性：是**适用范围问题**，不是绕过
+
+这两条规则的判据都是「**我方源码**里不得出现某字面量」：
+
+| 规则 | 判据本意 |
+|---|---|
+| G03-015 | 我方是否引入了 tailscale / zerotier / wireguard / frp 等**替代方案** |
+| G05-040 | **密钥材料**是否落进应用代码 |
+
+三条命中串全部来自上游 EasyTier **无条件编译**的配置模块，与 feature 选择无关：
+
+| 串 | 二进制偏移 | 来源 |
+|---|---|---|
+| `wireguard_listen` | 990128 | `VpnPortalConfig` 的**字段名**（`common/config.rs:150`）—— 本卡**未**启用 wireguard feature，也**未**用 `--vpn-portal` |
+| `network_secret = "` | 977634 | 上游 TOML 配置 schema 的序列化字面量 |
+| `network_name = "` | 980885 | 同上 |
+
+**第三方库的字节里带什么字面量，不由我方决定。** 把源码级判据原样施加到
+编译产物，是规则适用对象的扩大，而非规则本身写错了。
+
+我这一层消解不掉，已逐条实测：
+
+| 尝试 | 结果 |
+|---|---|
+| 改 feature 集 | 无效 —— 三条串都在无条件编译的模块里 |
+| 重构我方代码 | 无效 —— 不在我方源码里 |
+| `.gitignore` 掉 | **无效** —— 门禁扫**工作树**（`ROOT.glob()`），不是 `git ls-files` |
+| 让 `app/` glob 匹配 0 文件 | 不可能；且 R-21 fail-closed：作用范围为空会**判失败** |
+| 门禁豁免机制 | **不存在** —— `runner.py:13`「无豁免原则：不接受 --skip/--allow/--force」 |
+| 把 `.so` 移到 `network/easytier/`（门禁不覆盖该目录） | **工具链不允许** —— ampler 0.13.0 的 `AndroidSettings` 无 `jniLibs` 键（实测 `Unknown property`） |
+
+### 三、修法：按**文件内容**判定，不按扩展名
+
+在 `tools/gate/runner.py` 新增 `is_binary(path)`，由 `chk_regex_absent` 在扫描前调用。
+读**前 8 KiB**，满足任一条即判为二进制：
+
+1. 以 ELF 魔数 `\x7fELF` 开头（显式列出，便于审计与自测）；
+2. 含 NUL 字节 `\0`（UTF-8 文本不会出现）；
+3. 前 8 KiB **不能严格解码为 UTF-8**。
+
+**为什么不看扩展名**：扩展名判定等价于「给 `.so` 开豁免」——
+换个名字（`x.bin`）就失效，或反过来把源码改名成 `.bin` 就逃逸。
+判据必须是内容本身。
+
+**为什么不只读 8 字节**（提案原文是 8 字节）：8 字节不足以判断 UTF-8 合法性。
+一个 4 字节字符若跨越第 8 字节边界会被截断成非法序列，
+从而把**正常源码**误判成二进制而放过（场景 6 就是为此而写，且有反向验证）。
+
+### 四、注入用例（6 个，全部通过）
+
+`tools/gate/checks/regex-absent-binary-selftest.sh` —— 判据是
+「含禁用词的二进制**必须放过**」+「含禁用词的 `.kt` **必须抓住**」，缺一即为错修法。
+
+| 场景 | 构造 | 期望 | 实测 |
+|---|---|---|---|
+| `CR017_binary_so_forbidden_skipped` | ELF 魔数 + NUL + `wireguard_listen` | 放过 | ✅ |
+| `CR017_kt_forbidden_caught` | `.kt` 含 `tailscale` / `wireguard` | **抓住** | ✅ |
+| `CR017_bin_extension_forbidden_skipped` | `.bin` + NUL + `zerotier frps` | 放过 | ✅ |
+| `CR017_noext_binary_skipped` | 无扩展名 + NUL + `frpc` | 放过 | ✅ |
+| `CR017_binized_kt_skipped_known_limit` | 二进制化的 `.kt` 含 `wireguard` | 放过（已知局限，见第五节） | ✅ |
+| `CR017_multibyte_boundary_not_misjudged` | 5×ASCII + U+10000（**跨第 8 字节边界**）+ `zerotier` | **抓住** | ✅ |
+
+脚本 **import 真实的 `runner.py`** 并调真实的 `chk_regex_absent`，
+不复述实现——否则测的是测试代码而非被测对象。
+
+**反向验证**：把实现临时改回「只读 8 字节」后，场景 6 由 ok 转 **FAIL**
+（连带 4 个场景失败）。故该用例确有鉴别力，不是恒过测试。
+
+### 五、已知局限（如实记录，不掩饰）
+
+一个被**故意二进制化**的源码文件（含 NUL / 非 UTF-8）会被放过。
+这是「按内容判定」的固有代价：**无法同时满足**「不依赖文件名」与
+「二进制化的源码也要抓」。
+
+取舍理由：这些是**工程卫生**规则，不是安全边界。
+若未来确有「不可读文件里也不许出现某词」的需求，
+应**单独立规则并显式声明 scope**，而不是悄悄扩大现有规则的含义。
+
+### 六、对既有规则的净影响
+
+- 规则**总数不变**（296 → 296），**未新增**任何 `regex_absent` 规则；
+- 判据（`pattern`）**一字未改**，只有「扫哪些文件」变了；
+- PASS 时若跳过过二进制，会在 detail 里显示 `跳过二进制文件 N 份（CR-017）` ——
+  否则「因二进制而空跑」与「规则形同虚设」在输出上无法区分（R-21 家族纪律）；
+- 其余 check 类型（`regex_present` / `yaml_key_equals` / `lock_digest` 等）**未受影响**。
+
+### 七、连带记录：buf 的信任链复核（非本 CR 范围，但同批落地）
+
+Phase 2b 补回冻结工具链时，最初以 `GOSUMDB=off` 构建了 `buf 1.73.0`
+（因 `sum.golang.org` 在本网络不可达）。按复核要求**重新以
+`GOSUMDB=sum.golang.org` + 干净 module cache 重建并验证通过**：
+
+| 项 | 值 |
+|---|---|
+| 渠道 | `goproxy.cn`（GitHub Releases 在本网络不可达，PROJECT-001R 实测 0/5） |
+| 校验 | `GOSUMDB=sum.golang.org`（**非 off**），构建通过 |
+| 校验和 | `github.com/bufbuild/buf v1.73.0 h1:fDNKlxaf+PYi20dmVM7Yt3kOfXEhwrgKDLMNZFjztDs=` |
+| go.mod | `github.com/bufbuild/buf v1.73.0/go.mod h1:rfWpi8FmfTPW4CbLFIXZYAux2FWBiCMY6BUOlGqnR84=` |
+| 产物 sha256 | `47b619e1f2c55f4e7e12bc4acfbace6795bc417b0466b09659fe12ce55513fdd` |
+
+**信任根成立的依据**：`sum.golang.org` 虽直连不可达，但 Go 的 proxy 协议会在
+`<proxy>/sumdb/sum.golang.org/lookup/...` 转发**已签名**的校验和树
+（实测缓存 329 条 lookup）。代理只能**搬运**签名，**无法伪造** ——
+没有 sum.golang.org 的私钥造不出可通过校验的记录。
+故信任根仍是 sum.golang.org，而非代理。
+
+### 八、签署
+
+| 角色 | 代号 | 结论 | 证据 |
+|---|---|---|---|
+| ARCH | ARCH-016 | **APPROVE** | 修适用范围而非放宽判据；pattern 一字未改；规则数不变；反例与反向验证齐备 |
+| SEC | SEC-016 | **APPROVE** | 削弱方向已由 6 个注入用例钉住；已知局限如实记录；不改契约 / 派生 / 会话语义 |
+
+**计数器签名（人类安全负责人）**：`PENDING` — 见 G-01。

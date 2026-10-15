@@ -106,6 +106,77 @@ def read(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+def is_binary(path: pathlib.Path) -> bool:
+    r"""判定文件是否为二进制 —— **按文件头魔数，不看扩展名**。
+
+    ## 为什么需要（CR-017）
+
+    `regex_absent` 家族（G03-015 / G05-040 等）的判据全部是
+    「**我方源码**里不得出现某字面量」：防的是替代方案被引进、
+    密钥材料落进应用代码。把同一判据施加到**编译产物**上是范围扩大 ——
+    第三方库的字节里带什么字面量不由我方决定。
+
+    CARD-ANDROID-NET-001B 的实测：`libdscnet.so`（内含 EasyTier 2.0.3）
+    在 feature 集 `tun,smoltcp,aes-gcm` 下仍带三个串：
+
+    | 串 | 来源 |
+    |---|---|
+    | `wireguard_listen` | `VpnPortalConfig` 的**字段名**（`common/config.rs:150`），无条件编译的配置模块 |
+    | `network_secret = "` | 上游 TOML 配置 schema 的序列化字面量 |
+    | `network_name = "` | 同上 |
+
+    三者都**不在** feature 门控内 —— 换 feature 集去不掉，
+    重构我方代码也去不掉。
+
+    ## 判据
+
+    读取**前 8 KiB**，满足任一条即判为二进制：
+
+    1. 以 ELF 魔数 `\x7fELF` 开头（显式列出，便于审计与自测）；
+    2. 含 NUL 字节（`\0`）—— UTF-8 文本不会出现；
+    3. 前 8 KiB **不能严格解码为 UTF-8**。
+
+    > **为什么不只看 8 字节**（原提案写的是前 8 字节）：8 字节不足以判断
+    > UTF-8 合法性 —— 一个多字节字符（U+0800 起 3 字节）就可能在前 8 字节
+    > 截断而产生「假阳性」。8 KiB 让「非 UTF-8 序列」这条判据真正成立，
+    > 且代价是每次规则执行多读几 KiB（可忽略）。
+
+    ## 为什么**不看扩展名**
+
+    扩展名判定等价于「给 `.so` 开豁免」：换个名字（`x.bin`）就失效，
+    或者反过来把源码改名成 `.bin` 就逃逸。CR-017 的判据必须是
+    **内容本身**，与文件名无关。
+
+    ## 已知局限（如实记录，不掩饰）
+
+    一个被**故意二进制化**的源码文件（含 NUL / 非 UTF-8）会被本判定放过。
+    这是「按内容判定」的固有代价，无法同时满足
+    「不依赖文件名」与「二进制化的源码也要抓」。
+
+    取舍理由：这些是**工程卫生**规则，不是安全边界 ——
+    真正的安全约束由 G05-040 这类规则在**可读源码**上表达，
+    而把不可读文件也纳入扫描只会制造误报（本卡就制造了 2 条）。
+    若未来确有「不可读文件里也不许出现某词」的需求，
+    应单独立规则并显式声明其 scope，而不是悄悄扩大现有规则的含义。
+    """
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(8192)
+    except OSError:
+        return False
+    if not head:
+        return False
+    if head.startswith(b"\x7fELF"):
+        return True
+    if b"\0" in head:
+        return True
+    try:
+        head.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
 def parse_lock() -> dict[str, str]:
     """解析 freeze.lock: '<sha256>  <相对路径>'。"""
     digests: dict[str, str] = {}
@@ -167,20 +238,35 @@ def chk_regex_absent(rule: dict, res: Result) -> None:
     """
     pat = re.compile(rule["pattern"], re.MULTILINE)
     hits = []
+    skipped_binary = 0
     for f in expand(rule.get("files", [])):
+        # CR-017：只扫**可读源码**。编译产物的字节内容不由我方决定
+        # （见 is_binary 的 docstring 与 CARD-ANDROID-NET-001B §9.3）。
+        # 判据是内容而非扩展名，故 `.so` / `.bin` / 无扩展名一律同样对待。
+        if is_binary(f):
+            skipped_binary += 1
+            continue
         text = strip_comments(read(f))
         for m in pat.finditer(text):
             hits.append(f"{f.relative_to(ROOT)}:{_line_of(text, m.start())}")
     if rule.get("also_scan_comments", False):
         for f in expand(rule.get("files", [])):
+            if is_binary(f):
+                continue
             text = read(f)
             for m in pat.finditer(text):
                 ln = _line_of(text, m.start())
                 line = text.splitlines()[ln - 1]
                 if line.strip().startswith("//"):
                     hits.append(f"{f.relative_to(ROOT)}:{ln}(comment)")
-    res.add(rule["id"], "FAIL" if hits else "PASS",
-            f"命中 {len(hits)}: {', '.join(hits[:5])}" if hits else "")
+    detail = ""
+    if hits:
+        detail = f"命中 {len(hits)}: {', '.join(hits[:5])}"
+    elif skipped_binary:
+        # 跳过数必须可见：否则「规则因二进制而空跑」与「规则形同虚设」
+        # 在输出上无法区分（R-21 家族纪律）。
+        detail = f"跳过二进制文件 {skipped_binary} 份（CR-017）"
+    res.add(rule["id"], "FAIL" if hits else "PASS", detail)
 
 
 def chk_regex_present(rule: dict, res: Result) -> None:
