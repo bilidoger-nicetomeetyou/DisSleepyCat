@@ -1,0 +1,30 @@
+==============================================================
+CARD-PUBLIC-NET-001  任务 Q  部署
+==============================================================
+
+### Q1 宿主节点
+  运行形态: docker + 窄授权（--network host --cap-add=NET_ADMIN --device /dev/net/tun）
+  说明: 宿主用户无 CAP_NET_ADMIN，实测 TUN 创建 PermissionError（capsh: Current 为空）；
+        经用户裁决后采用 docker 窄授权，**未**使用 --privileged，**未**在宿主提权。
+  easytier-core: easytier-core 2.6.4-8428a89d
+  虚拟 IP: 10.144.144.101/24
+  监听: udp://0.0.0.0:11010, tcp://0.0.0.0:11010, rpc 0.0.0.0:15888
+  监听端口实况:
+    udp   UNCONN 0      0                                          0.0.0.0:11010      0.0.0.0:*   
+    udp   UNCONN 0      0                                             [::]:11010         [::]:*   
+    tcp   LISTEN 0      1024                                       0.0.0.0:15888      0.0.0.0:*   
+    tcp   LISTEN 0      1024                                       0.0.0.0:11010      0.0.0.0:*   
+    tcp   LISTEN 0      1024                                          [::]:11010         [::]:*   
+
+### Q2 手机侧
+  设备: ONEPLUS A5010 / arm64-v8a / API 29
+  APK: 重装含 JNI 修复的当前版本（001B 装的是无修复版）
+  物料: files/net.conf (0600，经 run-as 投放，**未**用 root)
+  对端: udp://121.33.127.67:11010（宿主公网入口）
+  VPN 授权: 用户在系统弹窗点击允许（**未**用 appops 伪造）
+  授权证据: Vpn: Established by com.example.dissleepycat on tun0
+
+### Q3 入网结果
+  手机: tun0 = 10.144.144.83/32
+  手机 EasyTier: 已启动，isRunning=1，TunDeviceReady(tunfd_45)
+  ★ 但未能与宿主建立连接（详见 r-1-blocker.log）

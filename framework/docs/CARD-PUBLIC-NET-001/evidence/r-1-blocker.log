@@ -1,0 +1,27 @@
+==============================================================
+CARD-PUBLIC-NET-001  R 段  阻断证据
+==============================================================
+
+### 手机侧持续拨号（对端 = 宿主公网 udp://121.33.127.67:11010）
+  Timeout 次数: 268
+  样本:
+    10-15 22:32:59.962 I/dscnet  (13644): 2026-10-15T14:32:59.961955Z  WARN easytier::connector::manual: reconn_tasks done, reconn result: Some(Err(Timeou
+    10-15 22:33:01.958 I/dscnet  (13644): 2026-10-15T14:33:01.958836Z  WARN easytier::connector::manual: reconn_tasks done, reconn result: Some(Err(Timeou
+    10-15 22:33:03.960 I/dscnet  (13644): 2026-10-15T14:33:03.959917Z  WARN easytier::connector::manual: reconn_tasks done, reconn result: Some(Err(Timeou
+
+### 宿主侧入站统计
+  来自手机公网 IP(14.150.67.50)的连接记录: 0
+
+### 宿主 NAT 映射（STUN 实测，决定性）
+  local_addr: 192.0.2.152:41307, stun_server_addr: 144.76.136.87:3478, recv_from_addr: 144.76.136.87:3478, mapped_socket_addr: Some(121.33.127.67:53759), changed_socket_addr: None, change_ip: false, change_port: false, real_ip_changed: false, real_port_changed: false, latency_us: 255949 }, BindRequestResponse { local_addr: 192.0.2.152:41307, stun_server_addr: 195.208.107.138:3478, recv_from_addr: 195.208.107.138:3478, mapped_socket_addr: Some(121.33.127.67:55508), changed_socket_addr: None, change_ip: false, change_port: false, real_ip_changed: false, real_port_changed: false, latency_us: 310211 }, BindRequestResponse { local_addr: 192.0.2.152:41307, stun_server_addr: 20.93.239.174:3478, recv_from_addr: 20.93.239.174:3478, mapped_socket_addr: Some(121.33.127.67:55510)
+  ⇒ 本地端口固定，**外部端口随 STUN 服务器不同而不同** ⇒ 对称 NAT
+  ⇒ 公网不存在 121.33.127.67:11010 这个映射；无路由器端口转发则不可达
+
+### 上游打洞机制的前提（easytier 2.0.3 源码）
+  src/connector/udp_hole_punch/mod.rs 的候选 peer 来自 data.peer_mgr.list_routes()
+  ⇒ 打洞只作用于**已建立路由**的 peer，需要先有可达端点完成引导。
+  ⇒ 两端互相不可达时，无 shared node / 无端口转发 / 无云 VPS 则无法引导。
+
+### 早前的基础连通性探针
+  手机 → 宿主 121.33.127.67:11010 (TCP): nc: Timeout（预期，NAT 无端口转发）
+  手机 → 宿主 121.33.127.67:11011/11012 (UDP，先由宿主发包建立映射): 宿主收到 0 个包

@@ -1,0 +1,33 @@
+==============================================================
+CARD-PUBLIC-NET-001  R5 出口 IP 二次确认 / R6 手机 logcat
+==============================================================
+
+### R5 出口 IP 二次确认（虚拟网未建成的状态下复查）
+  宿主 IPv4 出口: 121.33.127.67
+  手机   IPv4 出口: 14.150.67.50
+  ⇒ 仍然不同 ⇒ 两端确属独立公网出口，R 段失败**不是**因误连同一网络
+
+### R1 两端虚拟 IP（实测）
+  宿主 tun0: tun0 UNKNOWN 10.144.144.101/24 
+  手机 tun0: tun0             UNKNOWN        10.144.144.83/32 
+
+### R2 派生一致性
+  手机 node_id → 派生 IP:
+    nodeId=dsn:e6bd63f675a27e3b12cb5e4759a9f16a virtualIpv4=10.144.144.83
+  宿主为配置固定值 10.144.144.101（非派生，宿主无 Keystore 身份）
+
+### R6 手机侧关键 logcat（脱敏）
+  10-15 22:23:31.510 I/DscIdentity(13644): nodeId=dsn:e6bd63f675a27e3b12cb5e4759a9f16a virtualIpv4=10.144.144.83 source=android-keystore assurance=KEYSTORE_UNVERIFIED degraded=true mayS
+  10-15 22:23:31.510 I/DscIdentity(13644): 降级说明：私钥在 Android Keystore，但 API 29 无法核验其安全级别（KeyInfo.getSecurityLevel 需 API 31+）；按未核验处理，不得担任账户级签名者
+  10-15 22:24:23.415 I/DscIdentity(13644): nodeId=dsn:e6bd63f675a27e3b12cb5e4759a9f16a virtualIpv4=10.144.144.83 source=android-keystore assurance=KEYSTORE_UNVERIFIED degraded=true mayS
+  10-15 22:24:23.415 I/DscIdentity(13644): 降级说明：私钥在 Android Keystore，但 API 29 无法核验其安全级别（KeyInfo.getSecurityLevel 需 API 31+）；按未核验处理，不得担任账户级签名者
+  10-15 22:24:28.888 I/DscIdentity(13644): nodeId=dsn:e6bd63f675a27e3b12cb5e4759a9f16a virtualIpv4=10.144.144.83 source=android-keystore assurance=KEYSTORE_UNVERIFIED degraded=true mayS
+  10-15 22:24:28.889 I/DscIdentity(13644): 降级说明：私钥在 Android Keystore，但 API 29 无法核验其安全级别（KeyInfo.getSecurityLevel 需 API 31+）；按未核验处理，不得担任账户级签名者
+  10-15 22:24:28.889 I/DscVpnNet(13644): 准备启动：node_id=dsn:e6bd63f675a27e3b12cb5e4759a9f16a 派生虚拟 IP=10.144.144.83  对端=[udp://121.33.127.67:11010]
+  10-15 22:24:28.895 I/DscVpnNet(13644): 已请求启动 DscVpnService
+  10-15 22:24:28.921 I/DscVpnService(13644): onCreate: pid=13644
+  10-15 22:24:28.925 I/DscEasyTierJni(13644): libdscnet.so 加载成功，easytier=2.0.3
+
+  --- native 侧判定 ---
+  10-15 22:24:32.941 I/dscnet  (13644): ★ 回读：is_easytier_running=true error_msg=None
+  10-15 22:24:32.941 I/dscnet  (13644): ★ event: TunDeviceReady("tunfd_45")
