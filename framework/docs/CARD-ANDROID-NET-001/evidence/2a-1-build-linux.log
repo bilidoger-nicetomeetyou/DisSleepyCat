@@ -1,0 +1,17 @@
+==============================================================
+任务 D 步骤 1  编译 2.0.3 的 x86_64-unknown-linux-gnu 版
+  特征: --no-default-features --features tun,smoltcp,aes-gcm（与 Android 侧一致）
+==============================================================
+  开始: 2026-10-15T08:05:28Z
+     Compiling easytier v2.0.3 (/tmp/opencode/et-build)
+      Finished `release` profile [optimized] target(s) in 57.97s
+  退出码=0
+  结束: 2026-10-15T08:06:26Z
+
+--- 产物 ---
+  大小: 16903024 字节
+  target/x86_64-unknown-linux-gnu/release/easytier-core: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, BuildID[sha1]=6b56f25a885e4a15d99817764a7619e0517a1238, not stripped
+  sha256: 14f1931d495832fa56bed25c4186b75d22fff365024e2777b244ae142b221804
+
+--- 版本自报 ---
+  easytier-core 2.0.3

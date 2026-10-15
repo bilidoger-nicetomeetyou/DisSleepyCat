@@ -1,0 +1,72 @@
+==============================================================
+任务 D  四项判据实测
+==============================================================
+==============================================================
+任务 D  四项判据
+==============================================================
+  被测: easytier 2.0.3 (features: tun,smoltcp,aes-gcm)
+  对端: easytier 2.6.4 (官方预编译二进制; feature 集不可考)
+  IP  : 2.6.4=10.144.144.101   2.0.3=10.144.144.102
+
+== ① 双向发现
+    | ipv4              | hostname | cost  | lat(ms) | loss | rx      | tx      | tunnel | NAT              | version        |
+    |-------------------|----------|-------|---------|------|---------|---------|--------|------------------|----------------|
+    | 10.144.144.101/24 | mix-264  | Local | -       | -    | -       | -       | -      | SymmetricEasyInc | 2.6.4-8428a89d |
+    | 10.144.144.102/24 | mix-203  | p2p   | 0.19    | 0.0% | 8.02 kB | 7.93 kB | tcp    | SymmetricEasyInc | 2.0.3          |
+  [ok  ] 2.6.4 的 peer 表中可见非 Local 对端（即 2.0.3 节点）
+    2026-10-15 08:12:05: new peer connection added. conn_info: my_peer_id: 3000096961, dst_peer_id: 2200866659, tunnel_info: Some(TunnelInfo { tunnel_type: "tcp", local_addr: Some(Url { url: "tcp://0.0.0.0:11010" }), remote_addr: Some(Url { url: "tcp://198.51.100.2:37637" }) })
+    2026-10-15 08:12:05: new peer added. peer_id: 2200866659
+  [ok  ] 2.0.3 自身日志记录了 peer 加入（反向发现成立）
+
+== ② 虚拟 IP 分配
+  [ok  ] dsc-mix-264 tun0=10.144.144.101（= 10.144.144.101）
+  [ok  ] dsc-mix-203 tun0=10.144.144.102（= 10.144.144.102）
+  [ok  ] 两个虚拟 IP 互不相同
+
+== ③ 双向 ICMP（真实网络层观测）
+  [ok  ] 2.6.4(10.144.144.101) -> 2.0.3(10.144.144.102)  0% packet loss
+  [ok  ] 2.0.3(10.144.144.102) -> 2.6.4(10.144.144.101)  0% packet loss
+
+== ④ cost 取值（判据取自 EasyTier peer 表的 cost 列，不从 ping 推断）
+    mix-203|10.144.144.102/24|p2p|tcp|2.0.3
+    对端 mix-203  ipv4=10.144.144.102/24  cost=p2p  tunnel=tcp  version=2.0.3
+  [ok  ] 连接类型 = **P2P 直连**
+  [ok  ] 对端自报版本 = 2.0.3（跨版本对等已建立）
+
+== 覆盖边界（据实）
+  ✓ 数据面：双向发现 / 双向虚拟 IP / 双向 ICMP / cost=p2p
+  ✗ 管理面：2.6.4 的 easytier-cli **无法**与 2.0.3 的 RPC portal 通信
+    （Invalid method index: 7, service: PeerManageRpc）—— RPC schema 不兼容，
+    与数据面无关。**不影响**本卡四项判据，但会影响后续运维手段。
+  ✗ 本卡**不**证明 Android 侧 .so 的行为与 Linux 侧二进制一致
+    （同源同 feature 集，但平台不同 —— 见 report-2a.md §7）
+  ✗ 虚拟 IP 未由 node_id 派生（两版本 node_id 独立生成，无法预知）
+
+PASS: 任务 D 四项判据全部通过
+
+=== 幂等：up.sh 再跑一次 ===
+  == 2.0.3 产物 : /tmp/opencode/et-build/target/x86_64-unknown-linux-gnu/release/easytier-core
+  == 2.0.3 自报版本: easytier-core 2.0.3
+  == 等待两个节点取得 tun0（最多 90s）
+  退出码=0
+
+=== 幂等后复验 ===
+    ✗ 虚拟 IP 未由 node_id 派生（两版本 node_id 独立生成，无法预知）
+  
+  PASS: 任务 D 四项判据全部通过
+
+=== 幂等：down.sh 连跑两次 ===
+     残留网络: 0
+  == 保留物料于 /tmp/opencode/dsc-mixed（含 0600 的 secret 与 2.0.3 配置）
+  
+  OK: 停止完成（幂等）
+     残留网络: 0
+  == 保留物料于 /tmp/opencode/dsc-mixed（含 0600 的 secret 与 2.0.3 配置）
+  
+  OK: 停止完成（幂等）
+
+=== 独立残留检查 ===
+  容器: [空=无]
+  网络: 无
+  minimal-3node 未被动过: 0
+0 个 dsc-et-* 容器存在

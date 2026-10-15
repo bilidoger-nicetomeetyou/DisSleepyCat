@@ -97,3 +97,82 @@ $ git ls-files framework/docs/CARD-ANDROID-NET-001/ | cat -n
 --- 工作树是否干净（排除自引用日志的追加）---
    M framework/docs/CARD-ANDROID-NET-001/evidence/git-ls-files.log
   (除 git-ls-files.log 外应为空)
+==============================================================
+任务 C（第二轮）minimal-mixed + report-2a 入库
+  —— 仍然用 git ls-files 验证，不用 ls
+==============================================================
+
+--- 提交前 secret 终检 ---
+  ✅ report-2a.md 与 minimal-mixed/ 均无 network_secret
+  ✅ 脚本中无硬编码 secret（由 0600 物料注入）
+
+--- 冻结面 ---
+  ✅ 未动
+
+--- 待提交 ---
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/2a-0-precondition.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/2a-1-build-linux.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/2a-2-verify.log
+  A  framework/docs/CARD-ANDROID-NET-001/evidence/2a-3-secret-scan.log
+  M  framework/docs/CARD-ANDROID-NET-001/evidence/git-ls-files.log
+  A  framework/docs/CARD-ANDROID-NET-001/report-2a.md
+  A  network/easytier/minimal-mixed/down.sh
+  A  network/easytier/minimal-mixed/setup.sh
+  A  network/easytier/minimal-mixed/up.sh
+  A  network/easytier/minimal-mixed/verify.sh
+==============================================================
+最终强制验证  git ls-files（提交后）
+==============================================================
+
+$ git ls-files framework/docs/CARD-DIST-001/evidence/ | wc -l
+  = 8 （预期 8）
+
+$ git ls-files framework/docs/CARD-ANDROID-NET-001/evidence/ | cat -n
+       1	framework/docs/CARD-ANDROID-NET-001/evidence/2a-0-precondition.log
+       2	framework/docs/CARD-ANDROID-NET-001/evidence/2a-1-build-linux.log
+       3	framework/docs/CARD-ANDROID-NET-001/evidence/2a-2-verify.log
+       4	framework/docs/CARD-ANDROID-NET-001/evidence/2a-3-secret-scan.log
+       5	framework/docs/CARD-ANDROID-NET-001/evidence/P0-crates-io.log
+       6	framework/docs/CARD-ANDROID-NET-001/evidence/P0b-crates-index.log
+       7	framework/docs/CARD-ANDROID-NET-001/evidence/P0c-crate-contents.log
+       8	framework/docs/CARD-ANDROID-NET-001/evidence/P0d-crate-standalone.log
+       9	framework/docs/CARD-ANDROID-NET-001/evidence/P0e-deps-tls.log
+      10	framework/docs/CARD-ANDROID-NET-001/evidence/P0f-version-compat.log
+      11	framework/docs/CARD-ANDROID-NET-001/evidence/P1-P4-other-paths.log
+      12	framework/docs/CARD-ANDROID-NET-001/evidence/P1b-api-cost.log
+      13	framework/docs/CARD-ANDROID-NET-001/evidence/T1-smoke-test.log
+      14	framework/docs/CARD-ANDROID-NET-001/evidence/T2-easytier-build.log
+      15	framework/docs/CARD-ANDROID-NET-001/evidence/T2b-protoc.log
+      16	framework/docs/CARD-ANDROID-NET-001/evidence/T2c-wkt-protos.log
+      17	framework/docs/CARD-ANDROID-NET-001/evidence/T2d-cdylib.log
+      18	framework/docs/CARD-ANDROID-NET-001/evidence/T3-static-analysis.log
+      19	framework/docs/CARD-ANDROID-NET-001/evidence/T3b-tls-backend.log
+      20	framework/docs/CARD-ANDROID-NET-001/evidence/T3e-so-verification.log
+      21	framework/docs/CARD-ANDROID-NET-001/evidence/TC1-rustup.log
+      22	framework/docs/CARD-ANDROID-NET-001/evidence/TC2-android-target.log
+      23	framework/docs/CARD-ANDROID-NET-001/evidence/TC3a-ndk-discovery.log
+      24	framework/docs/CARD-ANDROID-NET-001/evidence/TC3b-ndk-install.log
+      25	framework/docs/CARD-ANDROID-NET-001/evidence/crate-provenance.log
+      26	framework/docs/CARD-ANDROID-NET-001/evidence/git-ls-files.log
+      27	framework/docs/CARD-ANDROID-NET-001/evidence/gitignore-verify.log
+  = 27 （预期 20+3+4 = 27）
+
+$ git ls-files network/easytier/minimal-mixed/ | cat -n
+       1	network/easytier/minimal-mixed/down.sh
+       2	network/easytier/minimal-mixed/setup.sh
+       3	network/easytier/minimal-mixed/up.sh
+       4	network/easytier/minimal-mixed/verify.sh
+  = 4 （预期 4）
+
+$ git ls-files framework/docs/CARD-ANDROID-NET-001/*.md
+  framework/docs/CARD-ANDROID-NET-001/report-2a.md
+  framework/docs/CARD-ANDROID-NET-001/report.md
+
+--- 判据 ---
+  ✅ CARD-DIST-001 evidence = 8
+  ✅ CARD-ANDROID-NET-001 evidence = 27
+  ✅ minimal-mixed 脚本 = 4
+
+--- 工作树 ---
+   M framework/docs/CARD-ANDROID-NET-001/evidence/git-ls-files.log
+  (空=干净)

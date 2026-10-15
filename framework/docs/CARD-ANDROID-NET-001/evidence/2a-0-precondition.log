@@ -1,0 +1,41 @@
+==============================================================
+任务 D 前置查询  2.6.4 docker 节点的 feature 集
+  —— 决定后续结论的适用范围，故放最前
+==============================================================
+日期: 2026-10-15T08:05:20Z
+
+--- D.0.1 minimal-3node 传给容器的完整命令行 ---
+  start_node() {
+    local name="$1" ip="$2" peer="$3"
+    docker run -d --name "$name" --network "$NET" \
+      --cap-add=NET_ADMIN --device /dev/net/tun \
+      -e ET_NETWORK_SECRET -e ET_NETWORK_NAME \
+      -e ET_MTU=1380 -e ET_KEEPALIVE_INTERVAL=25 \
+      "$IMAGE" --ipv4 "$ip" --hostname "${name#dsc-et-}" \
+               --peers "tcp://$peer:11010" >/dev/null
+  }
+
+--- D.0.2 是否存在任何 feature 相关开关 ---
+  ❌ 未找到任何 feature 相关开关
+
+--- D.0.3 镜像内容（是否为预编译二进制）---
+  total 24928
+  drwxr-xr-x 2 root root    4096 May 12 13:43 .
+  drwxr-xr-x 1 root root    4096 Oct 10 04:14 ..
+  -rwxr-xr-x 1 root root 3095200 May 12 13:24 easytier-cli
+  -rwxr-xr-x 1 root root 7558408 May 12 13:26 easytier-core
+  -rwxr-xr-x 1 root root 7103316 May 12 13:26 easytier-web
+  -rwxr-xr-x 1 root root 7749796 May 12 13:18 easytier-web-embed
+  
+
+--- D.0.4 结论判定 ---
+  Cargo features 是**编译期**概念，不是运行期开关。
+  官方发布二进制把 feature 集**烘焙进了产物**，且经 Phase 1 T3 证实是
+  **UPX 加壳 + 无 section header** 的静态二进制 —— 无法从产物反推 feature 集。
+
+  ⇒ **2.6.4 docker 节点的 feature 集：查不可得（not determinable）**。
+     本卡不得写「2.0.3 与 2.6.4 互通」这种笼统表述，
+     必须写成：
+       easytier 2.0.3（features: tun,smoltcp,aes-gcm）
+         vs
+       easytier 2.6.4（官方预编译二进制，feature 集不可考；覆盖面 ⊇ 官方 full）
