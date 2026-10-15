@@ -1,0 +1,20 @@
+==============================================================
+CARD-ANDROID-NET-001C  R2-R6 实测
+==============================================================
+
+=== R2/R3  模拟器 tun 接口与虚拟地址 ===
+  21: tun0: <POINTOPOINT,UP,LOWER_UP> mtu 1380 qdisc pfifo_fast state UNKNOWN group default qlen 500
+      link/none 
+      inet 10.144.144.13/32 scope global tun0
+         valid_lft forever preferred_lft forever
+      inet6 fe80::1548:1f2d:6fd1:888c/64 scope link stable-privacy 
+         valid_lft forever preferred_lft forever
+
+=== R3  派生值比对 ===
+  日志自报派生值: 10.144.144.13 (node_id=dsn:08adb15313180032fc68df64387ac414)
+  tun0 实配地址  : 10.144.144.13/32
+
+=== R5  入口节点 peer list ===
+  | ipv4              | hostname     | cost  | lat(ms) | loss | rx | tx | tunnel | NAT              | version        |
+  |-------------------|--------------|-------|---------|------|----|----|--------|------------------|----------------|
+  | 10.144.144.201/24 | dsc-2c-entry | Local | -       | -    | -  | -  | -      | SymmetricEasyInc | 2.6.4-8428a89d |

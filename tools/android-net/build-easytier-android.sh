@@ -69,7 +69,10 @@ tar xzf "$CRATE" -C "$SRC" --strip-components=1
 # ---------------------------------------------------------------- 编译
 export PATH="$HOME/.cargo/bin:$LINKER_DIR:$PATH"
 export PROTOC PROTOC_INCLUDE
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER_DIR/aarch64-linux-android21-clang"
+
+# 交叉 linker 按 `<rust-target><API>-clang` 命名；API 21 与本卡
+# minSdk=29 兼容（001B 的 arm64 产物实测标注 "for Android 21"）。
+API_LEVEL=21
 
 # shim 的 Cargo.toml 里 `path = "../easytier-src"` 是**相对 shim crate 目录**解析的，
 # 指向仓库内的 tools/android-net/easytier-src —— 而源码在 $WORK。
@@ -99,25 +102,72 @@ cp "$SRC/Cargo.lock" "$STAGE/Cargo.lock"
 echo "== stage 到 $STAGE（path 依赖指向 $SRC，已带入上游 Cargo.lock）"
 grep -A1 '^name = "socket2"' "$STAGE/Cargo.lock" | grep version | sed 's/^/   上游钉住 socket2 /'
 
+# ---------------------------------------------------------------- 多 target
+#
+# CARD-ANDROID-NET-001B 只编了 arm64-v8a（当时只有一台 arm64 物理手机）。
+# CARD-ANDROID-NET-001C 要在 **x86_64 模拟器**上验证，而
+#   现有两个 AVD 的 abi.type 都是 x86_64
+#   ⇒ 必须在 app/androidApp/jniLibs/x86_64/ 下再放一份同名库。
+#
+# 为什么不改用一个 .so 走两条 ABI：Android 的 .so 不能跨 ABI 复用，
+# 必须分别编译（`rustup target add x86_64-linux-android`）。
+#
+# 用法：
+#   build-easytier-android.sh              # 两个 target 都编（默认）
+#   build-easytier-android.sh --target arm64
+#   build-easytier-android.sh --target x86_64
+TARGETS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target)
+      shift
+      case "${1:-}" in
+        arm64)  TARGETS+=(aarch64-linux-android:arm64-v8a) ;;
+        x86_64) TARGETS+=(x86_64-linux-android:x86_64) ;;
+        *) echo "FAIL: 未知 target '$1'（可选 arm64 / x86_64）" >&2; exit 1 ;;
+      esac
+      ;;
+    *) echo "FAIL: 未知参数 '$1'" >&2; exit 1 ;;
+  esac
+  shift
+done
+[ ${#TARGETS[@]} -eq 0 ] && TARGETS=(aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64)
+
+echo "== 目标 ABI: ${TARGETS[*]}"
+
 echo "== 编译 cdylib（feature: tun,smoltcp,aes-gcm）"
-cargo build --manifest-path "$STAGE/Cargo.toml" \
-  --release --target aarch64-linux-android
+for pair in "${TARGETS[@]}"; do
+  rust_target="${pair%%:*}"
+  abi="${pair##*:}"
 
-SO="$STAGE/target/aarch64-linux-android/release/libdscnet.so"
-[ -f "$SO" ] || { echo "FAIL: 未产出 $SO" >&2; exit 1; }
+  # 交叉 linker 必须显式指到对应 ABI —— cargo 不会自己找，
+  # 留空会得到 "linker not found"（001B 踩过：$NDK 为空导致同样症状）。
+  link="$LINKER_DIR/$rust_target$API_LEVEL-clang"
+  [ -x "$link" ] || { echo "FAIL: 缺少交叉 linker $link" >&2; exit 1; }
+  export "CARGO_TARGET_$(echo "$rust_target" | tr 'a-z-' 'A-Z_')_LINKER=$link"
 
-# ⚠ 路径必须与 res/ 同级（amper 的模块布局是 src/ + res/，不是 AGP 的 src/main/）。
-#   放在 src/main/jniLibs 不会报错，但 .so 不会进 APK（实测：构建成功、APK 里没有）。
-DEST="$repo/app/androidApp/jniLibs/arm64-v8a"
-mkdir -p "$DEST"
-cp "$SO" "$DEST/libdscnet.so"
+  echo "-- $rust_target -> $abi"
+  rustup target list --installed 2>/dev/null | grep -qx "$rust_target" \
+    || { echo "FAIL: rustup 未装 target $rust_target（先跑 rustup target add $rust_target）" >&2; exit 1; }
 
-echo "== 产物"
-ls -l "$DEST/libdscnet.so" | awk '{print "   大小  :",$5,"字节"}'
-echo "   sha256: $(sha256sum "$DEST/libdscnet.so" | awk '{print $1}')"
-file "$DEST/libdscnet.so" | sed 's/^/   /'
-echo "   依赖:"
-readelf -d "$DEST/libdscnet.so" 2>/dev/null | grep NEEDED | sed 's/.*\[/     /;s/\]//'
-echo "   导出的 JNI 符号:"
-nm -D --defined-only "$DEST/libdscnet.so" 2>/dev/null | grep dsc_et | awk '{print "     "$3}'
+  cargo build --manifest-path "$STAGE/Cargo.toml" --release --target "$rust_target"
+
+  SO="$STAGE/target/$rust_target/release/libdscnet.so"
+  [ -f "$SO" ] || { echo "FAIL: 未产出 $SO" >&2; exit 1; }
+
+  # ⚠ 路径必须与 res/ 同级（amper 的模块布局是 src/ + res/，不是 AGP 的 src/main/）。
+  #   放在 src/main/jniLibs 不会报错，但 .so 不会进 APK（实测：构建成功、APK 里没有）。
+  DEST="$repo/app/androidApp/jniLibs/$abi"
+  mkdir -p "$DEST"
+  cp "$SO" "$DEST/libdscnet.so"
+
+  echo "== 产物 $abi"
+  ls -l "$DEST/libdscnet.so" | awk '{print "   大小  :",$5,"字节"}'
+  echo "   sha256: $(sha256sum "$DEST/libdscnet.so" | awk '{print $1}')"
+  file "$DEST/libdscnet.so" | sed 's/^/   /'
+  echo "   依赖:"
+  readelf -d "$DEST/libdscnet.so" 2>/dev/null | grep NEEDED | sed 's/.*\[/     /;s/\]//'
+  echo "   导出的 JNI 符号:"
+  nm -D --defined-only "$DEST/libdscnet.so" 2>/dev/null | grep dsc_et | awk '{print "     "$3}'
+done
 echo "OK"

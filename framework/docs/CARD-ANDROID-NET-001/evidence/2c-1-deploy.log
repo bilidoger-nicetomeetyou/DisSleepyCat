@@ -1,0 +1,19 @@
+==============================================================
+CARD-ANDROID-NET-001C  任务 Q2/R1  模拟器部署
+==============================================================
+
+--- 物料（secret 打码）---
+  # CARD-ANDROID-NET-001C 带外网络物料（0600，仓库外，不入 APK）
+  net_name = dsc-2c-9e24df
+  net_secret = <SECRET>
+  peers = tcp://10.0.2.2:11010
+  权限: 600
+
+--- 推入应用私有目录 ---
+  /tmp/opencode/dsc-2c/net.conf: 1 file pushed, 0 skipped. 2.7 MB/s (190 bytes in 0.000s)
+  应用数据目录: /data/app/~~r_Pg3zdickEbIgNT1kLTyw==/com.example.dissleepycat-ZSRHDVqH1XzF1ZlHp81Y_A==
+  -rw------- 1 system system 190 2026-10-15 19:42 /data/app/~~r_Pg3zdickEbIgNT1kLTyw==/com.example.dissleepycat-ZSRHDVqH1XzF1ZlHp81Y_A==/files/net.conf
+  已清理 /data/local/tmp
+
+--- R1  VPN 授权：appops ---
+  回读: ACTIVATE_VPN: allow

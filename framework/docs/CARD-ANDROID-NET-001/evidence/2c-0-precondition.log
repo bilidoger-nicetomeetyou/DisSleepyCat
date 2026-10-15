@@ -1,0 +1,46 @@
+==============================================================
+CARD-ANDROID-NET-001C  P6 前置探测（P6.1–P6.4）
+==============================================================
+
+### P6.1 内存压力
+                 total        used        free      shared  buff/cache   available
+  Mem:            14Gi        13Gi       726Mi       2.3Gi       3.2Gi       1.3Gi
+  Swap:          4.0Gi       4.0Gi       8.0Ki
+
+  宿主可回收项判断:
+         4751 MiB  qemu-system-x86
+         2310 MiB  java
+         1475 MiB  java
+    → 两个 java 是 Android Studio 与 Kotlin CLI daemon，均属用户 IDE 工具链，未擅自终止
+    → CARD-DIST-001 的 3 节点容器本卡不启用（卡片允许降级为 2 节点）
+
+### P6.2 可 root 的 google_apis x86_64 镜像
+  已安装: /home/user/Android/Sdk/system-images/android-37.0/google_apis/x86_64
+    NOTICE.txt
+    VerifiedBootParams.textproto
+    advancedFeatures.ini
+    build.prop
+    data
+    encryptionkey.img
+    kernel-ranchu
+    kernel_cmdline.txt
+  ⚠ 对照：既有 2 个 AVD 用的是 google_apis_**playstore**（不可 root），本卡新建了 dsc-x86
+
+### P6.3 AVD
+  abi.type=x86_64
+  hw.ramSize=2G
+  image.sysdir.1=system-images/android-37.0/google_apis/x86_64/
+  tag.id=google_apis
+  tag.ids=google_apis,ai_glasses_compatible
+  target=android-37.0
+
+### P6.4 NDK x86_64 交叉工具链
+  x86_64-linux-android21-clang
+  x86_64-linux-android29-clang
+  rustup target: x86_64-linux-android 
+
+### 设备确认（userdebug ⇒ adb root 可用）
+  sdk_gphone64_x86_64-userdebug 17 CE2A.260420.019 15611780 dev-keys
+  x86_64
+  37
+  uid=0(root) gid=0(root) groups=0(root),1

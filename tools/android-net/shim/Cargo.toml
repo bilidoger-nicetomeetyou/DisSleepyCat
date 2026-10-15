@@ -9,6 +9,13 @@ name = "dscnet"
 crate-type = ["cdylib"]
 
 [dependencies]
+# ★ 001C 诊断用：把 upstream 的 tracing 日志转发到 logcat。
+#   之前 easytier 用 `?` 串联启动步骤，任何一步失败都**静默**返回，
+#   因为没有任何 subscriber 消费 tracing 事件 —— 表现为「isRunning=1
+#   但从不拨号」，无从定位。easytier 本身已依赖 tracing，
+#   这里只是加一个消费者，不是新增第三方 JNI 库。
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["std"] }
 # ★ 不改上游 easytier，只以 path 依赖引用 crates.io 官方发布物。
 # ★ feature 集与 Phase 1 / Phase 2a 保持一致（tun,smoltcp,aes-gcm），
 #   不启用默认特征 —— 默认特征含 wireguard -> boringtun -> BoringSSL，

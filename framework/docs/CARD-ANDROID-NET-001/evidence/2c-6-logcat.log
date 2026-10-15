@@ -1,0 +1,29 @@
+==============================================================
+CARD-ANDROID-NET-001C  R7 关键 logcat 片段（已脱敏）
+==============================================================
+
+--- 应用层日志 ---
+  --------- beginning of main
+  10-15 21:21:24.882  4046  4046 I DscIdentity: nodeId=dsn:08adb15313180032fc68df64387ac414 virtualIpv4=10.144.144.13 source=android-keystore assurance=KEYSTORE_UNVERIFIED degraded=true maySignAccountLevel=false
+  10-15 21:21:24.882  4046  4046 I DscIdentity: 降级说明：私钥在 Android Keystore，但 API 29 无法核验其安全级别（KeyInfo.getSecurityLevel 需 API 31+）；按未核验处理，不得担任账户级签名者
+  10-15 21:21:24.884  4046  4046 I DscIdentity: nodeId=dsn:08adb15313180032fc68df64387ac414 virtualIpv4=10.144.144.13 source=android-keystore assurance=KEYSTORE_UNVERIFIED degraded=true maySignAccountLevel=false
+  10-15 21:21:24.884  4046  4046 I DscIdentity: 降级说明：私钥在 Android Keystore，但 API 29 无法核验其安全级别（KeyInfo.getSecurityLevel 需 API 31+）；按未核验处理，不得担任账户级签名者
+  10-15 21:21:24.884  4046  4046 I DscVpnNet: 准备启动：node_id=dsn:08adb15313180032fc68df64387ac414 派生虚拟 IP=10.144.144.13  对端=[tcp://10.0.2.2:11010]
+  10-15 21:21:24.885  4046  4046 I DscVpnNet: 已请求启动 DscVpnService
+  10-15 21:21:24.912  4046  4046 I DscVpnService: onCreate: pid=4046
+  10-15 21:21:24.917  4046  4046 I DscEasyTierJni: libdscnet.so 加载成功，easytier=2.0.3
+  10-15 21:21:24.917  4046  4046 I DscVpnService: node_id=dsn:08adb15313180032fc68df64387ac414  派生虚拟 IP=10.144.144.13
+  10-15 21:21:24.923  4046  4046 I DscVpnService: tun fd 已取得：原 fd=131
+  10-15 21:21:24.923  4046  4046 I DscVpnService: 交给 native 的 fd 副本=130（上游 close_fd_on_drop(false)，故 native 也不关）
+  10-15 21:21:26.228  4046  4046 I DscVpnService: EasyTier 已启动，easytier=2.0.3 isRunning=1
+
+--- 框架侧 VPN 建立 ---
+  10-15 21:21:24.923   733  1170 I Vpn     : Established by com.example.dissleepycat on tun0
+
+--- native 侧关键判定（★ 行 = shim 回读）---
+  10-15 21:21:24.929  4046  4084 I dscnet  : 2026-10-15T13:21:24.929766Z  INFO easytier::connector::manual: add_connector: tcp://10.0.2.2:11010
+  10-15 21:21:24.939  4046  4088 I dscnet  : 2026-10-15T13:21:24.939242Z  INFO easytier::connector::manual: reconnect succ: 3087343676 4f919d75-d7e4-4ad3-ba5a-16ee5e41e52c tcp://10.0.2.2:11010
+  10-15 21:21:26.932  4046  4088 I dscnet  : 2026-10-15T13:21:26.932015Z  INFO update_my_peer_info_routine{service_impl=PeerRouteServiceImpl { my_peer_id: 2510918376, my_peer_route_id: 3049825446121596684, network: NetworkIdentity
+  10-15 21:21:28.924  4046  4085 I dscnet  : ★ 回读：is_easytier_running=true error_msg=None
+  10-15 21:21:28.924  4046  4085 I dscnet  : ★ event: PeerConnAdded(PeerConnInfo { conn_id: "4f919d75-d7e4-4ad3-ba5a-16ee5e41e52c", my_peer_id: 2510918376, peer_id: 3087343676, features: [], tunnel: Some(TunnelInfo { tunnel_type: 
+  10-15 21:21:28.924  4046  4085 I dscnet  : ★ event: TunDeviceReady("tunfd_130")

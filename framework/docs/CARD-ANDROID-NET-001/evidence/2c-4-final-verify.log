@@ -1,0 +1,36 @@
+==============================================================
+CARD-ANDROID-NET-001C  R1–R7 终验证据
+采集时间: 2026-10-15T13:22:27Z (UTC)
+==============================================================
+
+### 模拟器
+  sdk_gphone64_x86_64
+  37
+  x86_64
+  sdk_gphone64_x86_64-userdebug 17 CE2A.260420.019 15611780 dev-keys
+
+### R1 VPN 授权与建立
+  appops ACTIVATE_VPN = ACTIVATE_VPN: allow; time=+1m2s424ms ago
+  框架侧建立记录:
+    10-15 21:21:24.922   733  1170 D ConnectivityService: registerNetworkAgent NetworkAgentInfo{network{103}  handle{445787328525}  ni{VPN CONNECTING extra: VPN:com
+    10-15 21:21:24.923   733  1170 I Vpn     : Established by com.example.dissleepycat on tun0
+
+### R2/R3 tun0 与派生一致性
+  21: tun0: <POINTOPOINT,UP,LOWER_UP> mtu 1380 qdisc pfifo_fast state UNKNOWN group default qlen 500
+      link/none 
+      inet 10.144.144.13/32 scope global tun0
+         valid_lft forever preferred_lft forever
+      inet6 fe80::8850:556f:379a:289d/64 scope link stable-privacy 
+         valid_lft forever preferred_lft forever
+
+### R5/R6 入口节点视角的 peer list
+  | ipv4              | hostname     | cost  | lat(ms) | loss | rx      | tx      | tunnel | NAT              | version        |
+  |-------------------|--------------|-------|---------|------|---------|---------|--------|------------------|----------------|
+  | 10.144.144.201/24 | dsc-2c-entry | Local | -       | -    | -       | -       | -      | SymmetricEasyInc | 2.6.4-8428a89d |
+  | 10.144.144.13/24  | dsc-android  | p2p   | 0.99    | 0.0% | 4.51 kB | 4.79 kB | tcp    | SymmetricEasyInc | 2.0.3          |
+
+### 入口节点路由表
+  | ipv4              | hostname     | proxy_cidrs | next_hop_ipv4 | next_hop_hostname | next_hop_lat | path_len | path_latency | next_hop_ipv4_lat_first | next_hop_hostname_lat_first | path_len_lat_first | path_latency_lat_first | version        |
+  |-------------------|--------------|-------------|---------------|-------------------|--------------|----------|--------------|-------------------------|-----------------------------|--------------------|------------------------|----------------|
+  | 10.144.144.201/24 | dsc-2c-entry |             | -             | Local             | 0            | 0        | 0            | -                       | Local                       | 0                  | 0                      | 2.6.4-8428a89d |
+  | 10.144.144.13/24  | dsc-android  |             | DIRECT        | DIRECT            | 0.993        | 1        | 3            | DIRECT                  | DIRECT                      | 1                  | 3                      | 2.0.3          |

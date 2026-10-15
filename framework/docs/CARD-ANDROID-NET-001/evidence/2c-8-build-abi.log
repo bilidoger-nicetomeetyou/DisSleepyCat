@@ -1,0 +1,48 @@
+==============================================================
+CARD-ANDROID-NET-001C  Q2  x86_64 编译 + 多 ABI 证据
+==============================================================
+
+--- 1) 仓库产物（两 ABI）---
+  [arm64-v8a]
+    大小  : 7617944 字节
+    sha256: aa933280fba2e849455dacae004589dbf0b0eb4a6a0414863cafc9967edecb14
+      ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, for Android 21
+      NEEDED: [libdl.so] [liblog.so] [libm.so] [libc.so] 
+      JNI 符号数: 7
+      C ABI 符号: 9
+  [x86_64]
+    大小  : 8160024 字节
+    sha256: 6168c37268a080a5140d9eb8361595faea874f87911aeff11a83360449be6b1e
+      ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked, for Android 21, bui
+      NEEDED: [libdl.so] [liblog.so] [libm.so] [libc.so] 
+      JNI 符号数: 7
+      C ABI 符号: 9
+
+--- 2) APK 内两份 .so ---
+    7617944  1981-01-01 01:01   lib/arm64-v8a/libdscnet.so
+    8160024  1981-01-01 01:01   lib/x86_64/libdscnet.so
+
+--- 3) abiFilters ---
+      abiFilters: [ arm64-v8a, x86_64 ]
+
+--- 4) 工具链 ---
+  NDK: /home/user/Android/Sdk/ndk/27.3.13750724 (r27d)
+  rustup target: aarch64-linux-android x86_64-linux-android 
+
+--- 5) EasyTier peer id（下一张卡输入）---
+  | ipv4              | hostname     | cost  | lat(ms) | loss | rx      | tx      | tunnel | NAT              | version        |
+  |-------------------|--------------|-------|---------|------|---------|---------|--------|------------------|----------------|
+  | 10.144.144.201/24 | dsc-2c-entry | Local | -       | -    | -       | -       | -      | SymmetricEasyInc | 2.6.4-8428a89d |
+  | 10.144.144.13/24  | dsc-android  | p2p   | 1.38    | 0.0% | 3.94 kB | 4.20 kB | tcp    | SymmetricEasyInc | 2.0.3          |
+  说明: 上表 'dsc-android' 行的 version=2.0.3 即模拟器侧；
+  EasyTier 内部 peer id 为运行期随机值（本次实测见 dscnet 日志 my_peer_id），
+  与我们的 node_id dsn:08adb15313180032fc68df64387ac414 **不同形态**。
+
+--- 6) 本次运行的 EasyTier peer id（实测）---
+  模拟器侧 my_peer_id: 2593181670
+  入口节点侧 peer_id: 3087343676 (对应 10.144.144.201)
+
+  对照：
+    我们自己的 node_id = dsn:08adb15313180032fc68df64387ac414
+    EasyTier peer id  = 2593181670（模拟器，本次）/ 3087343676（入口）—— 十进制随机数
+  ⇒ 两者**不是**同一标识体系，无法直接互相推导。下一张卡需建立映射。

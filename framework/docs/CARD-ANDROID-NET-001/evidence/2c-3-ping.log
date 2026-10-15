@@ -1,0 +1,17 @@
+==============================================================
+CARD-ANDROID-NET-001C  R4 双向 ping
+==============================================================
+
+--- docker 入口节点 → 模拟器虚拟 IP 10.144.144.13 ---
+  PING 10.144.144.13 (10.144.144.13) 56(84) bytes of data.
+  
+  --- 10.144.144.13 ping statistics ---
+  3 packets transmitted, 0 received, 100% packet loss, time 2081ms
+  
+
+--- 模拟器 → docker 入口节点虚拟 IP 10.144.144.201 ---
+  PING 10.144.144.201 (10.144.144.201) 56(84) bytes of data.
+  
+  --- 10.144.144.201 ping statistics ---
+  3 packets transmitted, 0 received, 100% packet loss, time 2042ms
+  

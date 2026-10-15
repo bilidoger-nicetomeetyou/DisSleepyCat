@@ -3,7 +3,6 @@ package com.example.dissleepycat
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
-import android.os.Build
 import android.util.Log
 import com.example.dissleepycat.core.framework.VirtualIpDeriver
 
@@ -74,11 +73,27 @@ object VpnNetCoordinator {
             putExtra("dsc_net_secret", netSecret)
             putExtra("peers", peers.toTypedArray())
         }
-        // 前台服务要求：API 26+ 必须 startForegroundService
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
+        // ★ 必须用 startService()，**不能**用 startForegroundService()。
+        //
+        // 001B 写的是 `if (SDK_INT >= O) startForegroundService(intent)`，
+        // 而 DscVpnService 是普通 VpnService，从不调用 startForeground()。
+        // 于是 Android 在数秒后按 ForegroundServiceDidNotStartInTime 杀掉它，
+        // 表现为「日志里 EasyTier 已启动、tun0 也建好了，但几秒后连接就没了」——
+        // 001C 实测：
+        //   E ActivityManager: Reason: Context.startForegroundService()
+        //     did not then call Service.startForeground()
+        //
+        // 改用 startService()：调用点在**前台 Activity**（用户点了按钮），
+        // 符合 Android 对后台服务启动的限制；且 VpnService 由框架赋予
+        // 特权 adj，不会被 oom 回收 —— 不需要前台通知，也不需要声明
+        // foregroundServiceType。
+        try {
             context.startService(intent)
+        } catch (e: IllegalStateException) {
+            // Android 8+ 在后台启动普通服务会抛此异常。
+            // 正常流程下调用点在前台 Activity，不会走到；走到说明调用点不对。
+            Log.e(TAG, "startService 失败（是否在后台？）: ${e.message}")
+            return "无法启动服务：${e.message}"
         }
         Log.i(TAG, "已请求启动 DscVpnService")
         return null

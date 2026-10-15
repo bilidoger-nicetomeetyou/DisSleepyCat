@@ -8,11 +8,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.example.dissleepycat.android.AndroidIdentityProvider
@@ -61,8 +62,19 @@ class MainActivity : ComponentActivity() {
                     PermissionSequencer.Kind.MICROPHONE,
                 )
             ) continue
-            if (!hasAsked(k)) {
-                // onlyOnce：若已被询问过则忽略（系统可能重复回调）
+            if (recorded.add(k)) {
+                // CARD-ANDROID-NET-001C 修正（**既有缺陷**，非本卡引入）：
+                // 原写法是 `if (!hasAsked(k))`，而 `asked` 在 requestPermissionsOnce()
+                // 里、**launch 之前**就被填满了 ⇒ 回调时 hasAsked 恒为 true
+                // ⇒ sequencer.onResponse() **永不执行** ⇒ sequencer.asked 恒空
+                // ⇒ mayAsk 恒真 ⇒ nextStep() 永远返回 CAMERA 的 AwaitingResponse
+                // ⇒ 首启告知**永不消失**，且再点「继续」也只会空转。
+                // （001B 真机卡在 R1，没走到这一步，未暴露。）
+                //
+                // 修法：用独立的 `recorded` 集合做「只记一次」的幂等保护，
+                // 不动 PermissionSequencer 的语义（onResponse 自身仍 require 未问过）。
+                // 「launch 之前先占位」的 `asked` 保留 —— 它的作用是防止
+                // 重复 launch 弹窗，那部分语义是对的。
                 sequencer.onResponse(k, grantedByUser = granted)
             }
         }
@@ -71,13 +83,22 @@ class MainActivity : ComponentActivity() {
 
     private val asked = HashSet<PermissionSequencer.Kind>()
 
+    /** 已把响应写进 [sequencer] 的 kind（幂等保护，与 [asked] 用途不同）。 */
+    private val recorded = HashSet<PermissionSequencer.Kind>()
+
     private fun hasAsked(k: PermissionSequencer.Kind) = k in asked
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            Column(modifier = Modifier.fillMaxSize()) {
+            // CARD-ANDROID-NET-001C 修正（001B 的布局缺陷）：
+            // HostSurface 的根 Column 用了 fillMaxSize()，会占满整个视口。
+            // 001B 把 VpnNetControl 放在它**之后**的 Column 里 ⇒ 被推到屏幕外，
+            // 用户永远看不到这个入口（001B 真机验证卡在 R1，未暴露此问题）。
+            // 这里改用 Box 叠加：HostSurface 仍是全屏底图，
+            // VpnNetControl 贴底浮于其上，两者在任何 disclosure 状态下都可见。
+            Box(modifier = Modifier.fillMaxSize()) {
                 HostSurface(
                     // 非模态表面：首启告知与降级说明都走内联状态
                     surfaceKind = SurfaceKind.INLINE_STATUS,
@@ -85,12 +106,13 @@ class MainActivity : ComponentActivity() {
                     degradationNote = sequencer.degradationNote(),
                     onRequestPermissions = ::requestPermissionsOnce,
                 )
-                // CARD-ANDROID-NET-001B：虚拟网接入的**用户可见**入口。
-                // 这是产品自身控件，不是调试后门 —— 无 hidden extra、
-                // 无仅 debug 生效的分支、DscVpnService 保持 exported=false。
+                // 虚拟网接入的**用户可见**入口。这是产品自身控件，
+                // 不是调试后门 —— 无 hidden extra、无仅 debug 生效的分支、
+                // DscVpnService 保持 exported=false。
                 VpnNetControl(
                     state = vpnState,
                     onStart = ::onStartVpn,
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }

@@ -54,8 +54,19 @@ settings:
     # 与契约假设 >=9 的偏离见 DECISION-008 §3（契约不含 API level 字段）。
     minSdk: 29
     targetSdk: 34
-    # CARD-ANDROID-NET-001B：libdscnet.so 只编了 arm64-v8a
+    # CARD-ANDROID-NET-001B：libdscnet.so 当时只编了 arm64-v8a
     # （NDK r27 + aarch64-linux-android target）。
     # 不显式限定，构建虽成功，但装到 armeabi-v7a / x86 设备上会在
     # System.loadLibrary 时抛 UnsatisfiedLinkError —— 拖到运行期才炸。
-    abiFilters: [ arm64-v8a ]
+    #
+    # CARD-ANDROID-NET-001C 放宽为多 ABI（**扩展，非返工**）：
+    #   - 001B 的验证目标是**物理手机**（OnePlus 5T / arm64），
+    #     只存在 arm64 这一条真实设备路径，所以当时只编了 arm64；
+    #   - 001C 的验证目标是 **x86_64 模拟器**，宿主上两个既有 AVD 的
+    #     abi.type 都是 x86_64 ⇒ 必须有 x86_64 版，否则装上去即崩；
+    #   - 且 production APK 本就应支持多架构 —— 单 ABI 包在
+    #     armeabi-v7a / x86 / x86_64 设备上都会 UnsatisfiedLinkError。
+    # 两份 .so 由 tools/android-net/build-easytier-android.sh 同源编译
+    # （同一 feature 集 tun,smoltcp,aes-gcm、同一 crate 版本与 sha256 校验），
+    # 差别仅在 --target，故行为一致性可归因。
+    abiFilters: [ arm64-v8a, x86_64 ]

@@ -21,6 +21,23 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!--
+      CARD-ANDROID-NET-001C 补：**INTERNET 权限此前缺失**。
+
+      这是 **normal 权限**（安装即授予、无弹窗、非特权），任何做网络的 app 都需要。
+      缺失时 Android 会拒绝**一切** socket 操作，实测症状链（001C）：
+        1. easytier STUN: ret=Err(IOError(PermissionDenied))
+        2. upstream error_msg: "failed to add listener udp://[::]:0"
+        3. 实例在拨号前整体退出 ⇒ peer list 永远只有本地节点
+      三条同源：都是 socket 建不起来。
+
+      为什么 001B 没发现：001B 的 R1 被设备环境阻断，`DscVpnService`
+      从未真正启动过，socket 从未被创建过 —— 缺权限这件事没有机会显形。
+      与 `.so` 的 JNI 绑定缺陷同源：**未经运行的代码不会被证伪**。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- 前台服务基础权限 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
