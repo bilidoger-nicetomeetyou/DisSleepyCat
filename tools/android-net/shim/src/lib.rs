@@ -298,6 +298,54 @@ fn start_with_toml(toml: &str) -> i32 {
             set_err("upstream 实例已退出且无 error_msg（详见 logcat 的 dscnet 标签）".into());
         }
     });
+
+    // ★★ STUN / NAT 探测结论上报（CARD-PUBLIC-NET-001）
+    //
+    // 该卡要判定「本机 NAT 是否 endpoint-independent（对外部目的端点无关）」，
+    // 因为只有这样它的公网映射才可被对端预测、从而打洞。
+    //
+    // StunInfo 是 prost 生成类型，字段全 public，可直接读：
+    //   udp_nat_type : NatType 枚举（OpenInternet/NoPat/FullCone/Restricted/
+    //                 PortRestricted/Symmetric/...）
+    //   public_ip    : STUN 观测到的公网 IP 列表
+    //   min_port/max_port : 多次探测观察到的公网端口范围
+    //
+    // ⚠ 只打印这些**地址/类型**字段 —— 绝不打印 config（上游的 INFO 级
+    //   `[INIT] instance creating. config:` 含明文 network_secret）。
+    std::thread::spawn(|| {
+        let mut last = String::new();
+        for _ in 0..25 {
+            std::thread::sleep(std::time::Duration::from_millis(2500));
+            let snap = INSTANCE.try_lock().ok().and_then(|g| {
+                g.as_ref()
+                    .and_then(|i| i.get_running_info())
+                    .map(|info| {
+                        let s = &info.my_node_info.stun_info;
+                        let nat = |v: i32| -> &'static str {
+                            match v {
+                                1 => "OpenInternet", 2 => "NoPat", 3 => "FullCone",
+                                4 => "Restricted", 5 => "PortRestricted",
+                                6 => "Symmetric", 7 => "SymUdpFirewall",
+                                8 => "SymmetricEasyInc", 9 => "SymmetricEasyDec",
+                                _ => "Unknown",
+                            }
+                        };
+                        format!(
+                            "udp_nat={} tcp_nat={} public_ip={:?} port_range={}-{}",
+                            nat(s.udp_nat_type), nat(s.tcp_nat_type),
+                            s.public_ip, s.min_port, s.max_port
+                        )
+                    })
+            });
+            if let Some(cur) = snap {
+                // STUN 首次完成后可能连续刷新；只在内容变化时打印，避免刷屏。
+                if cur != last {
+                    dsc_log(&format!("★ STUN: {}", cur));
+                    last = cur;
+                }
+            }
+        }
+    });
     0
 }
 
