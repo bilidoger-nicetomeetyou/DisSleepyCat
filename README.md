@@ -55,7 +55,7 @@ DisSleepyCat 把身份、信任链、采集管道、网络和模块边界写成*
 ### 环境
 
 - JDK 17+（CI 镜像使用 OpenJDK 17；Kotlin Toolchain 也可自举 JDK 25）
-- Android SDK（compileSdk 37）——仅 Android 目标需要
+- Android SDK ——仅 Android 目标需要（minSdk 29，targetSdk 34）
 - `protoc` libprotoc 36.2 与 `buf` 1.73.0 ——仅门禁需要，也可用 `DSC_PROTOC` / `DSC_BUF` 指定
 - 首次构建需要网络下载 Kotlin Toolchain
 
